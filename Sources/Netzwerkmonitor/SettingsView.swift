@@ -18,27 +18,29 @@ struct ChartColors: Equatable {
     init(sent: NSColor = .systemOrange, received: NSColor = .systemTeal) { (self.sent, self.received) = (sent, received) }
 
     init(from defaults: UserDefaults) {
-        let palette = Self.palettes.first { $0.name == defaults.string(forKey: "palette") }?.colors ?? ChartColors()
-        sent = Self.color(defaults, "sentColor") ?? palette.sent
-        received = Self.color(defaults, "receivedColor") ?? palette.received
+        self.init()
+        for (key, side) in Self.keys {
+            if let name = defaults.string(forKey: key), let palette = Self.palettes.first(where: { $0.name == name }) {
+                self[keyPath: side] = palette.colors[keyPath: side]
+            } else if let rgb = defaults.array(forKey: key) as? [Double], rgb.count == 3 {
+                self[keyPath: side] = NSColor(srgbRed: rgb[0], green: rgb[1], blue: rgb[2], alpha: 1)
+            }
+        }
     }
 
-    /// A palette is stored by its name, because stored color values can not adapt to light and dark.
+    /// A color from a palette is stored by the palette's name, because stored color values can not adapt to light and dark.
     func save(to defaults: UserDefaults) {
-        let palette = Self.palettes.first { $0.colors == self }?.name
-        defaults.set(palette, forKey: "palette")
-        defaults.set(palette == nil ? Self.components(sent) : nil, forKey: "sentColor")
-        defaults.set(palette == nil ? Self.components(received) : nil, forKey: "receivedColor")
+        for (key, side) in Self.keys {
+            let color = self[keyPath: side]
+            if let palette = Self.palettes.first(where: { $0.colors[keyPath: side] == color }) {
+                defaults.set(palette.name, forKey: key)
+            } else if let rgb = color.usingColorSpace(.sRGB) {
+                defaults.set([rgb.redComponent, rgb.greenComponent, rgb.blueComponent], forKey: key)
+            }
+        }
     }
 
-    private static func color(_ defaults: UserDefaults, _ key: String) -> NSColor? {
-        guard let rgb = defaults.array(forKey: key) as? [Double], rgb.count == 3 else { return nil }
-        return NSColor(srgbRed: rgb[0], green: rgb[1], blue: rgb[2], alpha: 1)
-    }
-
-    private static func components(_ color: NSColor) -> [Double]? {
-        color.usingColorSpace(.sRGB).map { [$0.redComponent, $0.greenComponent, $0.blueComponent] }
-    }
+    private static var keys: [(String, WritableKeyPath<ChartColors, NSColor>)] { [("sentColor", \.sent), ("receivedColor", \.received)] }
 }
 
 struct SettingsView: View {

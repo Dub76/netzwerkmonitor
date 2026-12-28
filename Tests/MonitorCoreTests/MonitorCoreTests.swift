@@ -192,7 +192,11 @@ private func connection(_ host: String = "192.0.2.1", seen: Date = now, blockedB
     #expect(ChartColors(from: defaults) == colors)
     for palette in ChartColors.palettes {
         palette.colors.save(to: defaults)
-        #expect(ChartColors(from: defaults) == palette.colors && defaults.object(forKey: "sentColor") == nil)
+        #expect(ChartColors(from: defaults) == palette.colors)
+        // One changed color must not turn the other one into a fixed value, black bars can not be seen in dark mode.
+        let mixed = ChartColors(sent: palette.colors.sent, received: colors.received)
+        mixed.save(to: defaults)
+        #expect(ChartColors(from: defaults) == mixed)
     }
 }
 
