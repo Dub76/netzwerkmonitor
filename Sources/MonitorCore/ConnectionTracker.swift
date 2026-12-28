@@ -60,7 +60,8 @@ struct ConnectionTracker {
                 changed.append(connection)
             }
         }
-        changed += known.filter { current[$0.key] == nil }.values
+        // Before the first sample `known` comes from the log, so what ended since then is already stored.
+        if !isFirstSample { changed += known.filter { current[$0.key] == nil }.values }
         known = current
         return changed
     }

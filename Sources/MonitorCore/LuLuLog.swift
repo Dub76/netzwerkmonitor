@@ -5,7 +5,8 @@ import Foundation
 enum LuLuLog {
     private static let filter = ["--style", "ndjson", "--predicate",
                                  #"subsystem == "com.objective-see.lulu" AND eventMessage BEGINSWITH "blocked""#]
-    static let command = ["/usr/bin/log", "stream"] + filter
+    /// `script` ends the stream together with this app, also after a crash. On its own it would stay until LuLu blocks again.
+    static let command = ["/usr/bin/script", "-q", "/dev/null", "/usr/bin/log", "stream"] + filter
 
     static func command(since date: Date) -> [String] {
         let formatter = DateFormatter()

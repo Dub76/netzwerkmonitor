@@ -86,6 +86,10 @@ private func connection(_ host: String = "192.0.2.1", seen: Date = now, blockedB
     let id = tracker.active[0].id
     let changed = tracker.update(sample("curl.7,,,0,0,", "tcp4 10.0.0.2:5000<->192.0.2.1:443,en0,Established,50,60,"), at: now + 60) { _ in nil }
     #expect(changed.map(\.id) == [id] && changed[0].bytesIn == 50 && changed[0].started == now)
+
+    // Ended while the app was not running: already in the log, nothing to save.
+    var later = ConnectionTracker(resuming: [connection()])
+    #expect(later.update([], at: now + 60) { _ in nil }.isEmpty && later.active.isEmpty)
 }
 
 @Test func readsLuLuLogEntry() throws {
@@ -130,6 +134,14 @@ private func connection(_ host: String = "192.0.2.1", seen: Date = now, blockedB
         #expect([open, blocked].filter { $0.matches(search) } == expected)
     }
     #expect(try store.connections(onlyBlocked: true) == [blocked])
+
+    var umlaut = connection(seen: now + 2)
+    umlaut.id = UUID()
+    umlaut.program = "/Applications/Übersicht.app/Contents/MacOS/Übersicht"
+    try store.save([umlaut])
+    #expect(try store.connections(search: "übersicht") == [umlaut] && umlaut.matches("übersicht"))
+    try store.delete(before: now + 3)
+    try store.save([open, blocked])
 
     let local = ["127.0.0.1", "127.0.0.53", "::1", "fe80::1%lo0", "localhost"].map { connection($0) }
     try store.save(local)

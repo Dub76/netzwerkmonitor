@@ -141,7 +141,8 @@ final class MonitorModel {
             panel.allowedContentTypes = [.commaSeparatedText]
             panel.nameFieldStringValue = "Netzwerk \(scope.rawValue) \(Date.now.formatted(.iso8601.year().month().day())).csv"
             guard panel.runModal() == .OK, let file = panel.url else { return }
-            try CSV.text(all).write(to: file, atomically: true, encoding: .utf8)
+            // Not on the main thread, a full log takes about a second.
+            try await Task.detached { try CSV.text(all).write(to: file, atomically: true, encoding: .utf8) }.value
         } catch {
             NSAlert(error: error).runModal()
         }

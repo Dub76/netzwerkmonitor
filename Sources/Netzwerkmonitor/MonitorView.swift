@@ -62,7 +62,7 @@ struct MonitorView: View {
                     NSPasteboard.general.setString(hosts.sorted().joined(separator: "\n"), forType: .string)
                 }
                 if ids.count == 1 {
-                    Button("Nur „\(row.appName)“ anzeigen") { model.search = row.program }
+                    Button("Nur „\(row.appName)“ anzeigen") { model.search = Connection.appSearch(for: row.program) }
                     if row.program.hasPrefix("/") {
                         Button("Programm im Finder zeigen") { NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: row.program)]) }
                     }

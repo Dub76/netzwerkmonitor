@@ -20,6 +20,7 @@ Die eigene App ändert keine LuLu-Regeln. Ein Knopf öffnet LuLu.
   - stdin muss eine offene Pipe sein. Gemessen über 6 s: 0,15 s CPU mit offener Pipe, 7,8 s mit `/dev/null`.
   - Prozessnamen sind abgeschnitten (`AirPlay Receive.1345`). PID nach dem letzten Punkt lesen, vollen Pfad über `proc_pidpath` holen.
 - Blockierungen: `log stream --style ndjson --predicate 'subsystem == "com.objective-see.lulu" AND eventMessage BEGINSWITH "blocked"'`.
+  - Auch über `/usr/bin/script` gestartet, damit der Prozess mit der App endet.
   - Format laut LuLu-Quellcode: `blocked <Pfad> -> <Ziel> (rule: <Regel>)`.
 - Eingehend oder ausgehend: `nettop` nennt keine Richtung. Eingehend, wenn der lokale Port zu einem Socket im Zustand `Listen` gehört.
 - Speicher: SQLite (`libsqlite3` aus macOS) in `~/Library/Application Support/Netzwerkmonitor/`, nur für den Benutzer lesbar. Eine Zeile je Verbindung mit Beginn, Ende, App, Ziel, Port, Protokoll, Richtung, Bytes, Status. Einträge älter als 30 Tage löschen.
@@ -45,7 +46,6 @@ Die eigene App ändert keine LuLu-Regeln. Ein Knopf öffnet LuLu.
 - Das Protokoll läuft nur, solange die App läuft.
 - UDP-Sockets ohne feste Gegenstelle (z. B. DNS über `mDNSResponder`, mDNS) stehen nicht im Protokoll, weil `nettop` dafür kein Ziel nennt.
 - Blockierungen, die LuLu meldet, während die App nicht läuft, trägt sie beim nächsten Start nach, höchstens für 7 Tage.
-- Nach einem Absturz bleibt ein `log stream`-Prozess ohne CPU-Last liegen, bis LuLu das nächste Mal blockiert.
 - `nettop` und das LuLu-Logformat sind keine stabilen Schnittstellen und können sich mit Updates ändern.
 
 ## Nicht enthalten

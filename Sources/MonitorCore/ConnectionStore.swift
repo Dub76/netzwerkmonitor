@@ -22,6 +22,12 @@ final class ConnectionStore {
         }
         guard sqlite3_open(file.path, &database) == SQLITE_OK else { throw error }
         sqlite3_busy_timeout(database, 2000)
+        // SQLite only knows the lower case of A to Z. This is the same rule as in `Connection.matches`.
+        let code = sqlite3_create_function(database, "contains", 2, SQLITE_UTF8 | SQLITE_DETERMINISTIC, nil, { context, _, values in
+            guard let text = sqlite3_value_text(values?[0]), let search = sqlite3_value_text(values?[1]) else { return sqlite3_result_int(context, 0) }
+            sqlite3_result_int(context, String(cString: text).localizedCaseInsensitiveContains(String(cString: search)) ? 1 : 0)
+        }, nil, nil)
+        guard code == SQLITE_OK else { throw error }
         try run("PRAGMA journal_mode = WAL")
         try run("PRAGMA synchronous = NORMAL")
         try run("""
@@ -57,10 +63,9 @@ final class ConnectionStore {
     /// Newest first.
     func connections(since date: Date = .distantPast, search: String = "", onlyBlocked: Bool = false, hidesLocal: Bool = false, limit: Int = -1) throws -> [Connection] {
         var result: [Connection] = []
-        // instr instead of LIKE, so that % and _ in the search are plain characters.
         try run("""
             SELECT * FROM connections WHERE last_seen >= ?1 AND (?3 = 0 OR blocked_by IS NOT NULL)
-            AND (?2 = '' OR instr(lower(program), lower(?2)) OR instr(lower(remote_host), lower(?2)) OR CAST(remote_port AS TEXT) = ?2)
+            AND (?2 = '' OR contains(program, ?2) OR contains(remote_host, ?2) OR CAST(remote_port AS TEXT) = ?2)
             AND (?4 = 0 OR NOT (remote_host LIKE '127.%' OR remote_host IN ('::1', 'fe80::1%lo0', 'localhost')))
             ORDER BY last_seen DESC LIMIT ?5
             """, [date.timeIntervalSince1970, search, Int64(onlyBlocked ? 1 : 0), Int64(hidesLocal ? 1 : 0), Int64(limit)]) { row in
