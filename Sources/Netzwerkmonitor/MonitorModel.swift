@@ -1,0 +1,129 @@
+import AppKit
+import MonitorCore
+
+enum Scope: String, CaseIterable, Identifiable {
+    case active = "Aktiv", log = "Protokoll", blocked = "Blockiert"
+    var id: Self { self }
+}
+
+@MainActor @Observable
+final class MonitorModel {
+    static let logLimit = 5000
+
+    var scope = Scope.active { didSet { reload() } }
+    var search = "" { didSet { reload() } }
+    var sortOrder = [KeyPathComparator(\Connection.started, order: .reverse)] { didSet { rows.sort(using: sortOrder) } }
+    /// The table is only kept up to date while someone can see it.
+    var isWindowOpen = false { didSet { reload() } }
+    private(set) var rows: [Connection] = []
+    private(set) var rate = Traffic()
+    /// The highest rate of each six seconds of the last five minutes, oldest first.
+    private(set) var history = [Traffic](repeating: Traffic(), count: 50)
+    private(set) var recentPrograms: [String] = []
+    private(set) var recentlyBlocked: [Connection] = []
+    var isPanelOpen = false { didSet { Task { await refreshPanel() } } }
+    private(set) var problem: String?
+
+    @ObservationIgnored private var recorder: Recorder?
+    @ObservationIgnored private var recording: Task<Void, Never>?
+    @ObservationIgnored private var reloading: Task<Void, Never>?
+    @ObservationIgnored private var activity: (any NSObjectProtocol)?
+
+    /// `sample` is for snapshots: the model shows these rows and records nothing.
+    init(sample: [Connection]? = nil) {
+        if let sample {
+            (rows, rate) = (sample, Traffic(bytesIn: 1_240_000, bytesOut: 86_000))
+            guard !sample.isEmpty else { return }
+            history = (0..<50).map { index in
+                let (bytesIn, bytesOut): (Int, Int) = (index % 13 == 4 ? 1_100_000 : index * 2_000, index % 17 == 9 ? 789_000 : 40_000)
+                return Traffic(bytesIn: Int64(bytesIn), bytesOut: Int64(bytesOut))
+            }
+            recentPrograms = sample.map(\.program)
+            recentlyBlocked = sample.filter { $0.blockedBy != nil }
+            return
+        }
+        do {
+            let recorder = try Recorder()
+            self.recorder = recorder
+            // Without this macOS slows the app down as soon as its window is closed.
+            activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Netzwerkprotokoll")
+            recording = Task { await recorder.run() }
+            Task { await refreshRegularly(recorder) }
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+
+    func stop() { recording?.cancel() }
+
+    private func refreshRegularly(_ recorder: Recorder) async {
+        var round = 0
+        while true {
+            let (newRate, newProblem) = (await recorder.rate, await recorder.problem)
+            if rate != newRate { rate = newRate }
+            if round % 3 == 0 { history = history.dropFirst() + [newRate] } else {
+                history[49] = Traffic(bytesIn: max(history[49].bytesIn, newRate.bytesIn), bytesOut: max(history[49].bytesOut, newRate.bytesOut))
+            }
+            await refreshPanel()
+            if problem != newProblem { problem = newProblem }
+            // Reading and sorting the log costs more than the short list of open connections.
+            if scope == .active || round % 5 == 0 { reload() }
+            round += 1
+            try? await Task.sleep(for: .seconds(2))
+        }
+    }
+
+    private func refreshPanel() async {
+        guard isPanelOpen, let recorder else { return }
+        recentPrograms = await recorder.recentPrograms
+        // One app that keeps trying should not fill the whole list.
+        let blocked = (try? await recorder.log(onlyBlocked: true, limit: 200)) ?? []
+        var seen = Set<String>()
+        recentlyBlocked = Array(blocked.filter { seen.insert($0.appName).inserted }.prefix(3))
+    }
+
+    private func reload() {
+        guard isWindowOpen, let recorder else { return }
+        reloading?.cancel()
+        reloading = Task {
+            do {
+                let result = try await connections(recorder, limit: Self.logLimit)
+                guard !Task.isCancelled else { return }
+                rows = result.sorted(using: sortOrder)
+            } catch {
+                problem = error.localizedDescription
+            }
+        }
+    }
+
+    private func connections(_ recorder: Recorder, limit: Int) async throws -> [Connection] {
+        let search = search.trimmingCharacters(in: .whitespaces)
+        return switch scope {
+        case .active: await recorder.active.filter { $0.matches(search) }
+        case .log, .blocked: try await recorder.log(search: search, onlyBlocked: scope == .blocked, limit: limit)
+        }
+    }
+
+    /// Exports what the current scope and search match, without the row limit of the table.
+    func export() async {
+        guard let recorder else { return }
+        do {
+            let all = try await connections(recorder, limit: -1)
+            let panel = NSSavePanel()
+            panel.allowedContentTypes = [.commaSeparatedText]
+            panel.nameFieldStringValue = "Netzwerk \(scope.rawValue) \(Date.now.formatted(.iso8601.year().month().day())).csv"
+            guard panel.runModal() == .OK, let file = panel.url else { return }
+            try CSV.text(all).write(to: file, atomically: true, encoding: .utf8)
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+    }
+
+    func openLuLu() {
+        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.objective-see.lulu.app") else {
+            problem = "LuLu ist nicht installiert"
+            return
+        }
+        NSWorkspace.shared.openApplication(at: app, configuration: .init())
+    }
+}

@@ -1,0 +1,185 @@
+import Foundation
+import Testing
+@testable import MonitorCore
+
+private let header = ",interface,state,bytes_in,bytes_out,"
+private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+private func sample(_ lines: String...) -> [SocketRow] {
+    var parser = NettopParser()
+    _ = parser.feed(header)
+    for line in lines { _ = parser.feed(line) }
+    return parser.feed(header) ?? []
+}
+
+private func temporaryFile() -> URL {
+    FileManager.default.temporaryDirectory.appending(path: "\(UUID())/log.sqlite")
+}
+
+private func connection(_ host: String = "192.0.2.1", seen: Date = now, blockedBy: String? = nil) -> Connection {
+    Connection(started: now, lastSeen: seen, pid: 7, program: "/usr/bin/curl", transport: "tcp4", local: "10.0.0.2:5000",
+               remote: Endpoint(host: host, port: 443), direction: .outgoing, bytesIn: 5, bytesOut: 6, blockedBy: blockedBy)
+}
+
+@Test func readsEndpoints() {
+    #expect(Endpoint("192.0.2.1:443") == Endpoint(host: "192.0.2.1", port: 443))
+    #expect(Endpoint("example.com:443") == Endpoint(host: "example.com", port: 443))
+    #expect(Endpoint("fe80::1%en0.49153") == Endpoint(host: "fe80::1%en0", port: 49153))
+    #expect(Endpoint("[2001:db8::1]:443") == Endpoint(host: "2001:db8::1", port: 443))
+    for wildcard in ["*:*", "*.*", "*:5353", "*.5353", ""] { #expect(Endpoint(wildcard) == nil) }
+}
+
+@Test func readsNettopSample() {
+    let rows = sample("AirPlay Receive.1345,,,0,0,", "tcp4 *:5000<->*:*,,Listen,,,",
+                      "Foo, Inc.99,,,34543,39371,", "tcp4 10.0.0.2:61548<->192.0.2.24:5223,en0,Established,34543,39371,")
+    #expect(rows.count == 2)
+    #expect(rows[0].process == "AirPlay Receive" && rows[0].pid == 1345 && rows[0].state == "Listen")
+    #expect(rows[1] == SocketRow(pid: 99, process: "Foo, Inc", transport: "tcp4", local: "10.0.0.2:61548",
+                                 remote: "192.0.2.24:5223", state: "Established", bytesIn: 34543, bytesOut: 39371))
+}
+
+@Test func ignoresLinesBeforeTheFirstHeader() {
+    var parser = NettopParser()
+    #expect(parser.feed("apsd.578,,,1,1,") == nil)
+    #expect(parser.feed(header) == nil)
+    #expect(parser.feed(header) == [])
+}
+
+@Test func followsAConnectionUntilItEnds() {
+    var tracker = ConnectionTracker()
+    let first = tracker.update(sample("curl.7,,,1,1,", "tcp4 10.0.0.2:5000<->192.0.2.1:443,en0,Established,10,20,"), at: now) { _ in "/usr/bin/curl" }
+    #expect(first.count == 1 && first[0].program == "/usr/bin/curl" && first[0].direction == .outgoing)
+
+    let idle = tracker.update(sample("curl.7,,,1,1,", "tcp4 10.0.0.2:5000<->192.0.2.1:443,en0,Established,10,20,"), at: now + 2) { _ in nil }
+    #expect(idle.isEmpty)
+
+    let ended = tracker.update([], at: now + 4) { _ in nil }
+    #expect(ended.map(\.id) == first.map(\.id) && ended[0].lastSeen == now + 2)
+    #expect(tracker.active.isEmpty)
+}
+
+@Test func ignoresSocketsThatNeverConnected() {
+    var tracker = ConnectionTracker()
+    _ = tracker.update(sample("new.7,,,0,0,", "tcp4 10.0.0.2:5000<->192.0.2.1:443,en0,Closed,,,",
+                              "tcp4 10.0.0.2:5001<->192.0.2.1:443,en0,Closed,5,6,"), at: now) { _ in nil }
+    #expect(tracker.active.map(\.local) == ["10.0.0.2:5001"])
+}
+
+@Test func connectionToAListeningPortIsIncoming() {
+    var tracker = ConnectionTracker()
+    let changed = tracker.update(sample("launchd.1,,,0,0,", "tcp6 *.22<->*.*,,Listen,,,",
+                                        "sshd.50,,,1,1,", "tcp6 fe80::1%en0.22<->fe80::2%en0.50000,en0,Established,1,1,"), at: now) { _ in nil }
+    #expect(changed.count == 1 && changed[0].direction == .incoming && changed[0].program == "sshd")
+}
+
+@Test func lowerByteCountIsANewConnection() {
+    var tracker = ConnectionTracker()
+    _ = tracker.update(sample("curl.7,,,0,0,", "tcp4 10.0.0.2:5000<->192.0.2.1:443,en0,Established,10,20,"), at: now) { _ in nil }
+    let changed = tracker.update(sample("curl.7,,,0,0,", "tcp4 10.0.0.2:5000<->192.0.2.1:443,en0,Established,1,2,"), at: now + 2) { _ in nil }
+    #expect(Set(changed.map(\.id)).count == 2)
+    #expect(tracker.active.map(\.bytesIn) == [1])
+}
+
+@Test func resumesStoredConnections() {
+    var tracker = ConnectionTracker(resuming: [connection()])
+    let id = tracker.active[0].id
+    let changed = tracker.update(sample("curl.7,,,0,0,", "tcp4 10.0.0.2:5000<->192.0.2.1:443,en0,Established,50,60,"), at: now + 60) { _ in nil }
+    #expect(changed.map(\.id) == [id] && changed[0].bytesIn == 50 && changed[0].started == now)
+}
+
+@Test func readsLuLuLogEntry() throws {
+    let line = #"{"timestamp":"2026-12-28 07:58:20.798430+0100","eventMessage":"blocked \/Applications\/My App.app\/Contents\/MacOS\/My App -> 192.0.2.1:443 (rule: RULE: pid: all, endpoint addr: *, action: 0)"}"#
+    let blocked = try #require(LuLuLog.parse(line))
+    #expect(blocked.program == "/Applications/My App.app/Contents/MacOS/My App" && blocked.appName == "My App")
+    #expect(blocked.remote == Endpoint(host: "192.0.2.1", port: 443))
+    #expect(blocked.blockedBy == "RULE: pid: all, endpoint addr: *, action: 0")
+    #expect(abs(blocked.started.timeIntervalSince(try Date("2026-12-28T06:58:20Z", strategy: .iso8601)) - 0.798) < 0.01)
+    #expect(LuLuLog.parse("Filtering the log data using \"subsystem == ...\"") == nil)
+}
+
+@Test func storesUpdatesAndDeletes() throws {
+    let file = temporaryFile()
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+    let store = try ConnectionStore(file: file)
+    var open = connection()
+    let blocked = connection("2001:db8::1", seen: now - 100, blockedBy: "it's a rule")
+    try store.save([open, blocked])
+    open.bytesIn = 500
+    open.lastSeen = now + 10
+    try store.save([open])
+    #expect(try ConnectionStore(file: file).connections() == [open, blocked])
+    #expect(try store.connections(limit: 1) == [open])
+
+    try store.delete(before: now)
+    #expect(try store.connections() == [open])
+    let mode = try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int
+    #expect(mode == 0o600)
+}
+
+@Test func searchesTheLog() throws {
+    let file = temporaryFile()
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+    let store = try ConnectionStore(file: file)
+    let (open, blocked) = (connection(seen: now + 1), connection("example.com", blockedBy: "rule"))
+    try store.save([open, blocked])
+    for (search, expected) in [("", [open, blocked]), ("CURL", [open, blocked]), ("Example", [blocked]), ("443", [open, blocked]), ("44", []), ("%", [])] {
+        #expect(try store.connections(search: search) == expected)
+        #expect([open, blocked].filter { $0.matches(search) } == expected)
+    }
+    #expect(try store.connections(onlyBlocked: true) == [blocked])
+}
+
+@Test func countsOnlyNewTrafficToOtherComputers() {
+    var tracker = ConnectionTracker()
+    func update(_ bytes: Int, _ local: Int) {
+        _ = tracker.update(sample("curl.7,,,0,0,", "tcp4 10.0.0.2:5000<->192.0.2.1:443,en0,Established,\(bytes),\(bytes * 2),",
+                                  "tcp4 127.0.0.1:5001<->127.0.0.1:80,lo0,Established,\(local),\(local),"), at: now) { _ in nil }
+    }
+    update(1000, 1000)
+    #expect(tracker.traffic == Traffic())
+    update(1100, 9000)
+    #expect(tracker.traffic == Traffic(bytesIn: 100, bytesOut: 200))
+    update(30, 9000) // the port was used again
+    #expect(tracker.traffic == Traffic(bytesIn: 30, bytesOut: 60))
+}
+
+@Test func recentProgramsStartWithTheBusyOnes() {
+    func busy(_ program: String, _ host: String = "192.0.2.1") -> Connection {
+        var row = connection(host)
+        row.program = program
+        return row
+    }
+    let mail = "/Applications/Mail.app/Contents/MacOS/Mail"
+    #expect(Recorder.recent(["/a", "/b", mail], adding: [busy(mail), busy("/c"), busy("/d", "127.0.0.1")]) == ["/c", mail, "/a", "/b"])
+    #expect(Recorder.recent(["/a", "/b"], adding: [busy("/b"), busy("/a")]) == ["/a", "/b"])
+}
+
+@Test func writesCSV() {
+    var row = connection(blockedBy: #"a "quoted"; rule"#)
+    row.program = "/Applications/A;B.app/Contents/MacOS/A"
+    let lines = CSV.text([row]).split(separator: "\r\n")
+    #expect(lines.count == 2 && lines[0].hasPrefix("\u{FEFF}Beginn;"))
+    #expect(lines[1] == #"2027-01-15T08:00:00Z;2027-01-15T08:00:00Z;"A;B";"/Applications/A;B.app/Contents/MacOS/A";192.0.2.1;443;tcp4;ausgehend;5;6;"a ""quoted""; rule""#)
+}
+
+/// Uses the real network of this Mac: `LIVE=1 swift test --filter live`
+@Test(.enabled(if: ProcessInfo.processInfo.environment["LIVE"] != nil))
+func liveRecording() async throws {
+    let file = temporaryFile()
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+    let recorder = try Recorder(file: file)
+    let task = Task { await recorder.run() }
+    try await Task.sleep(for: .seconds(4))
+    // The session keeps the connection open for a while, so that a sample must contain it.
+    let (_, response) = try await URLSession.shared.data(for: URLRequest(url: URL(string: "https://objective-see.org")!, cachePolicy: .reloadIgnoringLocalCacheData))
+    #expect((response as? HTTPURLResponse)?.statusCode == 200)
+    let curl = try Process.run(URL(filePath: "/usr/bin/curl"), arguments: ["-s", "-o", "/dev/null", "-m", "5", "https://objective-see.org"])
+    curl.waitUntilExit()
+    try await Task.sleep(for: .seconds(6))
+    let (active, log, problem) = (await recorder.active, try await recorder.log(limit: 1000), await recorder.problem)
+    task.cancel()
+    await task.value
+    print("active \(active.count), log \(log.count), incoming \(log.count { $0.direction == .incoming }), blocked \(log.count { $0.blockedBy != nil }), full paths \(log.count { $0.program.hasPrefix("/") }), curl exit \(curl.terminationStatus)")
+    #expect(problem == nil)
+    #expect(!active.isEmpty && log.contains { $0.pid == getpid() && $0.remote.port == 443 })
+}
