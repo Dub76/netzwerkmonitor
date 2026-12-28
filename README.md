@@ -11,7 +11,7 @@ Version 0.1.0 · macOS 15 oder neuer · [MIT-Lizenz](LICENSE)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/map-dark.png">
-  <img src="docs/images/map-light.png" width="820" alt="Fenster mit einer Weltkarte der offenen Verbindungen und einer Länderliste">
+  <img src="docs/images/map-light.png" width="820" alt="Fenster mit einer Weltkarte aus Punkten, Balken für gesendete und empfangene Daten je Land und einer Länderleiste">
 </picture>
 
 </div>

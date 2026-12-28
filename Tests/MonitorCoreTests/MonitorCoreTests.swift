@@ -201,6 +201,8 @@ private func connection(_ host: String = "192.0.2.1", seen: Date = now, blockedB
         #expect(world.lookup.country(of: host) == country, "\(host)")
     }
     #expect(world.center(of: "SG") != nil && world.center(of: "GI") != nil && world.center(of: "") == nil)
+    for country in ["US", "DE", "BR", "AU"] { #expect(world.code(at: try #require(world.center(of: country))) == country) }
+    #expect(world.code(at: CGPoint(x: -1, y: 0)) == nil && world.code(at: CGPoint(x: world.size.width, y: world.size.height)) == nil)
 
     var large = connection("8.8.8.8")
     large.bytesIn = 1000

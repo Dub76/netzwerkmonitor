@@ -8,6 +8,11 @@ import SwiftUI
     let size: CGSize
     let countries: [Country]
     let lookup: CountryLookup
+    /// The country at each point of a coarse grid, as index into `countries` plus 1. 0 is water.
+    private let grid: [UInt16]
+    private let gridWidth: Int
+    /// Map units per grid point.
+    private static let gridStep = 4.0
 
     /// nil without the map files, for example when the app was not made with `build.sh`.
     static let shared: World? = Bundle.main.resourceURL.flatMap { try? World(folder: $0) }
@@ -29,6 +34,34 @@ import SwiftUI
             return Country(code: country.code, center: CGPoint(x: country.center[0], y: country.center[1]), outline: outline)
         }
         lookup = try CountryLookup(file: folder.appending(path: "countries.bin"))
+        gridWidth = Int(size.width / Self.gridStep)
+        grid = Self.makeGrid(countries, width: gridWidth, height: Int(size.height / Self.gridStep))
+    }
+
+    /// Paints each country in its own color. Reading a pixel is much faster than searching the outlines for each dot of the map.
+    private static func makeGrid(_ countries: [Country], width: Int, height: Int) -> [UInt16] {
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        pixels.withUnsafeMutableBytes { buffer in
+            guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return }
+            context.setShouldAntialias(false)
+            context.translateBy(x: 0, y: Double(height))
+            context.scaleBy(x: 1 / gridStep, y: -1 / gridStep)
+            for (index, country) in countries.enumerated() {
+                context.setFillColor(red: Double((index + 1) % 256) / 255, green: Double((index + 1) / 256) / 255, blue: 0, alpha: 1)
+                context.addPath(country.outline.cgPath)
+                context.fillPath()
+            }
+        }
+        return (0..<width * height).map { UInt16(pixels[$0 * 4]) + UInt16(pixels[$0 * 4 + 1]) * 256 }
+    }
+
+    /// nil on water, empty for disputed areas.
+    func code(at point: CGPoint) -> String? {
+        let x = Int(point.x / Self.gridStep), y = Int(point.y / Self.gridStep)
+        guard point.x >= 0, point.y >= 0, x < gridWidth, y * gridWidth + x < grid.count else { return nil }
+        let index = Int(grid[y * gridWidth + x])
+        return index == 0 ? nil : countries[index - 1].code
     }
 
     /// Disputed areas have no code, like addresses without a country. They must not get those connections.
@@ -62,11 +95,19 @@ struct MapView: View {
     var body: some View {
         if let world = World.shared {
             let places = Place.all(model.rows) { world.lookup.country(of: $0) }
-            HStack(spacing: 0) {
+            VStack(spacing: 0) {
                 WorldMap(world: world, places: places, colors: model.colors, selected: $selected)
                     .overlay(alignment: .bottomLeading) { legend }
+                    .overlay(alignment: .topLeading) {
+                        if let place = places.first(where: { $0.id == selected }) { apps(of: place) }
+                    }
                 Divider()
-                sidebar(places).frame(width: 260)
+                countryBar(places)
+            }
+            .overlay {
+                if places.isEmpty {
+                    if model.search.isEmpty { ContentUnavailableView("Keine offenen Verbindungen", systemImage: "network") } else { ContentUnavailableView.search(text: model.search) }
+                }
             }
         } else {
             ContentUnavailableView("Karte fehlt", systemImage: "map", description: Text("Die Kartendaten sind nicht in der App enthalten."))
@@ -75,8 +116,8 @@ struct MapView: View {
 
     private var legend: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label { Text("Überwiegend gesendet") } icon: { Circle().fill(Color(nsColor: model.colors.sent)).frame(width: 8, height: 8) }
-            Label { Text("Überwiegend empfangen") } icon: { Circle().fill(Color(nsColor: model.colors.received)).frame(width: 8, height: 8) }
+            Label { Text("Gesendet") } icon: { Circle().fill(Color(nsColor: model.colors.sent)).frame(width: 8, height: 8) }
+            Label { Text("Empfangen") } icon: { Circle().fill(Color(nsColor: model.colors.received)).frame(width: 8, height: 8) }
             Link("Standorte geschätzt nach DB-IP.com", destination: URL(string: "https://db-ip.com")!)
         }
         .font(.caption)
@@ -84,46 +125,71 @@ struct MapView: View {
         .padding(12)
     }
 
-    private func sidebar(_ places: [Place]) -> some View {
-        List(selection: $selected) {
-            Section("Länder") {
-                ForEach(places) { place in
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(place.name).lineLimit(1)
-                            Text("\(place.connections.count) offen").font(.callout).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Text(place.bytes, format: .byteCount(style: .file)).monospacedDigit().foregroundStyle(.secondary)
-                    }
-                    .tag(place.id)
-                }
-            }
-            if let place = places.first(where: { $0.id == selected }) {
-                Section(place.name) {
-                    let apps = Dictionary(grouping: place.connections, by: \.appName).sorted { ($1.value.count, $0.key) < ($0.value.count, $1.key) }
-                    ForEach(apps, id: \.key) { name, rows in
-                        Button { (model.scope, model.search) = (.log, Connection.appSearch(for: rows[0].program)) } label: {
-                            HStack {
-                                ProgramIcon(program: rows[0].program, size: 16)
-                                Text(name).lineLimit(1)
-                                Spacer()
-                                Text("\(rows.count)").monospacedDigit().foregroundStyle(.secondary)
+    private func countryBar(_ places: [Place]) -> some View {
+        ScrollViewReader { reader in
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(places) { place in
+                        let isSelected = place.id == selected
+                        Button { selected = isSelected ? nil : place.id } label: {
+                            VStack(alignment: .leading) {
+                                Text(place.name).fontWeight(.semibold).lineLimit(1)
+                                Text(place.bytes, format: .byteCount(style: .file)).monospacedDigit()
+                                Text("\(place.connections.count) offen").font(.callout).foregroundStyle(.secondary)
                             }
+                            .frame(width: 140, alignment: .leading)
+                            .padding(8)
+                            .background(isSelected ? AnyShapeStyle(Color.accentColor.opacity(0.3)) : AnyShapeStyle(.quaternary), in: .rect(cornerRadius: 8))
                             .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
-                        .help("\(name) im Protokoll zeigen\n" + Set(rows.map(\.remote.host)).sorted().joined(separator: "\n"))
-                        // Otherwise the arrow keys select the app as if it were a country.
-                        .selectionDisabled()
+                        .help(place.name)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
                 }
+                .padding(12)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .background(.bar)
+            // Unwrapped, because an optional never equals the id of a card.
+            .onChange(of: selected) { if let selected { withAnimation { reader.scrollTo(selected) } } }
+        }
+    }
+
+    private func apps(of place: Place) -> some View {
+        let apps = Dictionary(grouping: place.connections, by: \.appName).sorted { ($1.value.count, $0.key) < ($0.value.count, $1.key) }
+        let sent = place.traffic.bytesOut.formatted(.byteCount(style: .file)), received = place.traffic.bytesIn.formatted(.byteCount(style: .file))
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(place.name).fontWeight(.semibold).lineLimit(1)
+            Text("↑ \(sent)   ↓ \(received)")
+                .font(.callout).monospacedDigit().foregroundStyle(.secondary)
+                .accessibilityLabel("\(sent) gesendet, \(received) empfangen")
+            // Scrolls only when the apps do not fit.
+            ViewThatFits(in: .vertical) {
+                appRows(apps)
+                ScrollView { appRows(apps) }
             }
         }
-        .listStyle(.sidebar)
-        .overlay {
-            if places.isEmpty {
-                if model.search.isEmpty { ContentUnavailableView("Keine offenen Verbindungen", systemImage: "network") } else { ContentUnavailableView.search(text: model.search) }
+        .padding(12)
+        .frame(width: 220)
+        .background(.regularMaterial, in: .rect(cornerRadius: 10))
+        .padding(12)
+    }
+
+    private func appRows(_ apps: [(key: String, value: [Connection])]) -> some View {
+        VStack(spacing: 6) {
+            ForEach(apps, id: \.key) { name, rows in
+                Button { (model.scope, model.search) = (.log, Connection.appSearch(for: rows[0].program)) } label: {
+                    HStack {
+                        ProgramIcon(program: rows[0].program, size: 16)
+                        Text(name).lineLimit(1)
+                        Spacer()
+                        Text("\(rows.count)").monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .help("\(name) im Protokoll zeigen\n" + Set(rows.map(\.remote.host)).sorted().joined(separator: "\n"))
             }
         }
     }
@@ -134,17 +200,20 @@ private struct WorldMap: View {
     let places: [Place]
     let colors: ChartColors
     @Binding var selected: String?
-    /// Lines start in the country that is set on this Mac. The real location would need a permission or a request to the internet.
+    /// The country that is set on this Mac, the first zoom step goes there.
     private let home = Locale.current.region?.identifier
     @State private var zoom = 1.0
     @State private var middle = CGPoint(x: 0.5, y: 0.5)
     @State private var dragStart: CGPoint?
     @State private var zoomStart: Double?
+    @State private var size = CGSize.zero
+    @State private var pointer = CGPoint.zero
+    @State private var scrollMonitor: Any?
 
     var body: some View {
         GeometryReader { geometry in
             let transform = transform(in: geometry.size)
-            Canvas { context, _ in draw(context, transform) }
+            Canvas { context, size in draw(context, size, transform) }
                 .contentShape(.rect)
                 .gesture(SpatialTapGesture().onEnded { select(at: $0.location, transform) })
                 .gesture(DragGesture(minimumDistance: 4)
@@ -162,10 +231,17 @@ private struct WorldMap: View {
                         setZoom(start * value.magnification)
                     }
                     .onEnded { _ in zoomStart = nil })
+                .onContinuousHover { phase in
+                    guard case .active(let point) = phase else { return stopScrolling() }
+                    pointer = point
+                    if scrollMonitor == nil { scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { scroll($0) ? nil : $0 } }
+                }
+                .onDisappear { stopScrolling() }
         }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .clipped()
         .accessibilityElement()
-        .accessibilityLabel("Weltkarte. Dieselben Länder stehen in der Liste daneben.")
+        .accessibilityLabel("Weltkarte. Dieselben Länder stehen in der Leiste darunter.")
         .overlay(alignment: .topTrailing) {
             ControlGroup {
                 Button("Verkleinern", systemImage: "minus") { setZoom(zoom / 2) }.disabled(zoom <= 1)
@@ -182,6 +258,35 @@ private struct WorldMap: View {
             .fixedSize()
             .padding(12)
         }
+    }
+
+    /// SwiftUI has no gesture for the mouse wheel. The wheel zooms, two fingers on a trackpad or Magic Mouse move the map.
+    /// Returns false for events that belong to a list above the map.
+    private func scroll(_ event: NSEvent) -> Bool {
+        guard event.window?.contentView?.hitTest(event.locationInWindow)?.enclosingScrollView == nil, size.width > 0 else { return false }
+        let transform = transform(in: size)
+        // Only a wheel has no phases.
+        guard event.phase.isEmpty, event.momentumPhase.isEmpty else {
+            middle = clamped(CGPoint(x: middle.x - event.scrollingDeltaX / transform.a / world.size.width,
+                                     y: middle.y - event.scrollingDeltaY / transform.d / world.size.height))
+            return true
+        }
+        // Forward always zooms in, also with natural scrolling.
+        let delta = event.scrollingDeltaY * (event.isDirectionInvertedFromDevice ? -1 : 1)
+        // A slow turn of a simple wheel can report only a tenth of a line, but each notch must be visible.
+        let lines = event.hasPreciseScrollingDeltas ? delta / 10 : delta == 0 ? 0 : copysign(max(abs(delta), 1), delta)
+        let target = pointer.applying(transform.inverted())
+        setZoom(zoom * pow(1.2, min(max(lines, -3), 3)))
+        // The place under the pointer stays there.
+        let scale = self.transform(in: size).a
+        middle = clamped(CGPoint(x: (target.x - (pointer.x - size.width / 2) / scale) / world.size.width,
+                                 y: (target.y - (pointer.y - size.height / 2) / scale) / world.size.height))
+        return true
+    }
+
+    private func stopScrolling() {
+        if let scrollMonitor { NSEvent.removeMonitor(scrollMonitor) }
+        scrollMonitor = nil
     }
 
     private func setZoom(_ value: Double) {
@@ -201,44 +306,65 @@ private struct WorldMap: View {
             .translatedBy(x: -middle.x * world.size.width, y: -middle.y * world.size.height)
     }
 
-    private func color(_ place: Place) -> Color { Color(nsColor: place.traffic.bytesOut > place.traffic.bytesIn ? colors.sent : colors.received) }
+    /// The bars stand on the center of the country, like in the app icon: sent up, received down.
+    private func bars(_ place: Place, at center: CGPoint) -> (sent: CGRect, received: CGRect) {
+        // From 1 KB to 100 MB, each step of ten adds the same length.
+        func length(_ bytes: Int64) -> Double { 4 + 38 * min(max(log10(Double(max(bytes, 1)) / 1000) / 5, 0), 1) }
+        let sent = length(place.traffic.bytesOut), received = length(place.traffic.bytesIn)
+        return (CGRect(x: center.x - 3.5, y: center.y - 1.5 - sent, width: 7, height: sent),
+                CGRect(x: center.x - 3.5, y: center.y + 1.5, width: 7, height: received))
+    }
 
-    private func radius(_ place: Place) -> Double { min(4 + 2 * log2(Double(place.connections.count)), 14) }
-
-    private func draw(_ context: GraphicsContext, _ transform: CGAffineTransform) {
-        let byCode = Dictionary(uniqueKeysWithValues: places.map { ($0.id, $0) })
-        for country in world.countries {
-            let outline = country.outline.applying(transform)
-            let place = country.code.isEmpty ? nil : byCode[country.code]
-            context.fill(outline, with: .color(place.map { color($0).opacity(country.code == selected ? 0.55 : 0.25) } ?? .primary.opacity(0.1)))
-            context.stroke(outline, with: .color(Color(nsColor: .windowBackgroundColor)), lineWidth: 0.5)
-        }
-        let start = home.flatMap(world.center)?.applying(transform)
+    private func draw(_ context: GraphicsContext, _ size: CGSize, _ transform: CGAffineTransform) {
+        let codes = Set(places.map(\.id)).subtracting([""])
         // The selected country can be gone, when its last connection ended or the search hides it.
-        let hasSelection = selected.map { byCode[$0] != nil } ?? false
-        // The largest last, so that they are on top.
-        for place in places.reversed() {
-            guard let end = world.center(of: place.id)?.applying(transform) else { continue }
-            let isDimmed = hasSelection && selected != place.id
-            if let start, place.id != home {
-                var line = Path()
-                line.move(to: start)
-                line.addQuadCurve(to: end, control: CGPoint(x: (start.x + end.x) / 2, y: min(start.y, end.y) - abs(end.x - start.x) * 0.2))
-                context.stroke(line, with: .color(color(place).opacity(isDimmed ? 0.2 : 0.8)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+        let hasSelection = selected.map { id in places.contains { $0.id == id } } ?? false
+        let sent = Color(nsColor: colors.sent), received = Color(nsColor: colors.received)
+
+        // Zooming in splits the dots, so that small countries get some too and their number on the screen stays the same.
+        let level = max(0, floor(log2(88 * transform.a / (size.width / 120))))
+        let step = 88 / pow(2, level), rowStep = step * 0.866, radius = step * 0.31 * transform.a
+        let visible = CGRect(origin: .zero, size: size).applying(transform.inverted()).intersection(CGRect(origin: .zero, size: world.size))
+        guard !visible.isNull else { return }
+        var land = Path(), active = Path(), highlighted = Path()
+        for row in Int(visible.minY / rowStep)...Int(visible.maxY / rowStep) {
+            let shift = row.isMultiple(of: 2) ? 0 : step / 2
+            for column in Int(visible.minX / step)...Int(visible.maxX / step) {
+                let point = CGPoint(x: Double(column) * step + shift, y: Double(row) * rowStep)
+                guard let code = world.code(at: point) else { continue }
+                let center = point.applying(transform)
+                let dot = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+                if !codes.contains(code) { land.addEllipse(in: dot) } else if hasSelection, code == selected { highlighted.addEllipse(in: dot) } else { active.addEllipse(in: dot) }
             }
-            let radius = radius(place)
-            let dot = Path(ellipseIn: CGRect(x: end.x - radius, y: end.y - radius, width: radius * 2, height: radius * 2))
-            context.fill(dot, with: .color(color(place).opacity(isDimmed ? 0.4 : 1)))
-            context.stroke(dot, with: .color(Color(nsColor: .windowBackgroundColor)), lineWidth: 1)
+        }
+        context.fill(land, with: .color(.primary.opacity(0.15)))
+        context.fill(active, with: .color(received.opacity(hasSelection ? 0.35 : 0.6)))
+        context.fill(highlighted, with: .color(received))
+
+        // The largest last, so that they are on top. The selected one above all.
+        for place in places.reversed().filter({ $0.id != selected }) + places.filter({ $0.id == selected }) {
+            guard let center = world.center(of: place.id)?.applying(transform) else { continue }
+            let bars = bars(place, at: center)
+            var context = context
+            context.opacity = hasSelection && selected != place.id ? 0.35 : 1
+            for (bar, color) in [(bars.sent, sent), (bars.received, received)] {
+                let shape = Path(roundedRect: bar, cornerRadius: 2.5)
+                context.stroke(shape, with: .color(Color(nsColor: .windowBackgroundColor)), lineWidth: 2.5)
+                context.fill(shape, with: .color(color))
+            }
         }
     }
 
-    /// The nearest dot, or the country under the pointer. A click elsewhere ends the selection.
+    /// The nearest bars, or the country under the pointer. A click elsewhere ends the selection.
     private func select(at point: CGPoint, _ transform: CGAffineTransform) {
-        let dots = places.compactMap { place in
-            world.center(of: place.id).map { $0.applying(transform) }.map { (place.id, hypot($0.x - point.x, $0.y - point.y) - radius(place)) }
+        let distances = places.compactMap { place in
+            world.center(of: place.id).map { center in
+                let bars = bars(place, at: center.applying(transform))
+                let frame = bars.sent.union(bars.received)
+                return (place.id, hypot(max(frame.minX - point.x, 0, point.x - frame.maxX), max(frame.minY - point.y, 0, point.y - frame.maxY)))
+            }
         }
-        if let nearest = dots.min(by: { $0.1 < $1.1 }), nearest.1 < 4 {
+        if let nearest = distances.min(by: { $0.1 < $1.1 }), nearest.1 < 4 {
             selected = nearest.0
         } else {
             let position = point.applying(transform.inverted())
