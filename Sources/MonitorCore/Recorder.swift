@@ -14,6 +14,7 @@ public actor Recorder {
     /// When the app last recorded something before this start, nil for an empty log.
     private let lastRun: Date?
     private var tracker: ConnectionTracker
+    private let started = Date()
     private var lastSample: Date?
     private var lastCleanup = Date.distantPast
     private var parser = NettopParser()
@@ -34,7 +35,13 @@ public actor Recorder {
     public var active: [Connection] { tracker.active }
 
     /// The last problem while reading or saving, nil when all is well.
-    public var problem: String? { problems.values.first }
+    public var problem: String? { problem(at: .now) }
+
+    /// nettop can also run without giving samples, for example after a macOS update that changes its output.
+    func problem(at now: Date) -> String? { problems.values.first ?? (isSilent(at: now) ? "Keine Daten von nettop" : nil) }
+
+    /// nettop gives a sample every two seconds.
+    private func isSilent(at now: Date) -> Bool { now.timeIntervalSince(lastSample ?? started) > 15 }
 
     /// Newest first, blocked ones included.
     public func log(search: String = "", onlyBlocked: Bool = false, hidesLocal: Bool = false, limit: Int = -1) throws -> [Connection] {
@@ -45,7 +52,8 @@ public actor Recorder {
     public private(set) var recentPrograms: [String] = []
 
     /// Bytes per second to and from other computers.
-    public private(set) var rate = Traffic()
+    public var rate: Traffic { isSilent(at: .now) ? Traffic() : lastRate }
+    private var lastRate = Traffic()
 
     /// Runs until the task is cancelled.
     public func run() async {
@@ -105,10 +113,10 @@ public actor Recorder {
         let now = Date()
         let changed = tracker.update(rows, at: now, path: Self.path)
         try store.save(changed)
-        recentPrograms = Self.recent(recentPrograms, adding: changed)
+        recentPrograms = Self.recent(recentPrograms, adding: changed, at: now)
         if let lastSample {
             let seconds = max(now.timeIntervalSince(lastSample), 1)
-            rate = Traffic(bytesIn: Int64(Double(tracker.traffic.bytesIn) / seconds), bytesOut: Int64(Double(tracker.traffic.bytesOut) / seconds))
+            lastRate = Traffic(bytesIn: Int64(Double(tracker.traffic.bytesIn) / seconds), bytesOut: Int64(Double(tracker.traffic.bytesOut) / seconds))
         }
         lastSample = now
         if now.timeIntervalSince(lastCleanup) > 24 * 3600 {
@@ -118,9 +126,10 @@ public actor Recorder {
     }
 
     /// Apps with traffic now come first. Within both groups the order stays, so that the list does not jump.
-    static func recent(_ programs: [String], adding changed: [Connection]) -> [String] {
+    static func recent(_ programs: [String], adding changed: [Connection], at now: Date) -> [String] {
         var busy: [String: String] = [:]
-        for connection in changed where !connection.remote.isThisMac { busy[connection.appName] = connection.program }
+        // Connections that ended are in `changed` too, after a restart of the app even hours later.
+        for connection in changed where connection.lastSeen == now && !connection.remote.isThisMac { busy[connection.appName] = connection.program }
         let known = programs.map { (name: Connection.appName(of: $0), program: $0) }
         let new = busy.filter { name, _ in !known.contains { $0.name == name } }.sorted { $0.key < $1.key }.map(\.value)
         return Array((new + known.filter { busy[$0.name] != nil }.map(\.program) + known.filter { busy[$0.name] == nil }.map(\.program)).prefix(5))

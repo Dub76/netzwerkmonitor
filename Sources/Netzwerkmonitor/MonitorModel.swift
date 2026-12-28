@@ -102,7 +102,7 @@ final class MonitorModel {
         recentPrograms = await recorder.recentPrograms
         openCounts = Dictionary(await recorder.active.map { ($0.appName, 1) }, uniquingKeysWith: +)
         // One app that keeps trying should not fill the whole list.
-        let blocked = (try? await recorder.log(onlyBlocked: true, limit: 200)) ?? []
+        let blocked = (try? await recorder.log(onlyBlocked: true, limit: 2000)) ?? []
         var seen = Set<String>()
         recentlyBlocked = Array(blocked.filter { seen.insert($0.appName).inserted }.prefix(3))
     }
@@ -148,7 +148,9 @@ final class MonitorModel {
 
     func openLuLu() {
         guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.objective-see.lulu.app") else {
-            problem = "LuLu ist nicht installiert"
+            let alert = NSAlert()
+            alert.messageText = "LuLu ist nicht installiert"
+            alert.runModal()
             return
         }
         NSWorkspace.shared.openApplication(at: app, configuration: .init())

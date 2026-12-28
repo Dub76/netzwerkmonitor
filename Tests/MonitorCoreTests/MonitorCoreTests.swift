@@ -158,8 +158,27 @@ private func connection(_ host: String = "192.0.2.1", seen: Date = now, blockedB
         return row
     }
     let mail = "/Applications/Mail.app/Contents/MacOS/Mail"
-    #expect(Recorder.recent(["/a", "/b", mail], adding: [busy(mail), busy("/c"), busy("/d", "127.0.0.1")]) == ["/c", mail, "/a", "/b"])
-    #expect(Recorder.recent(["/a", "/b"], adding: [busy("/b"), busy("/a")]) == ["/a", "/b"])
+    #expect(Recorder.recent(["/a", "/b", mail], adding: [busy(mail), busy("/c"), busy("/d", "127.0.0.1")], at: now) == ["/c", mail, "/a", "/b"])
+    #expect(Recorder.recent(["/a", "/b"], adding: [busy("/b"), busy("/a")], at: now) == ["/a", "/b"])
+    // Seen last before this sample, so it ended.
+    #expect(Recorder.recent(["/a"], adding: [connection(seen: now - 60)], at: now) == ["/a"])
+}
+
+@Test func reportsMissingSamples() async throws {
+    let file = temporaryFile()
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+    let recorder = try Recorder(file: file)
+    #expect(await recorder.problem(at: .now) == nil)
+    #expect(await recorder.problem(at: .now + 16) != nil)
+}
+
+@Test func appSearchFindsHelpers() {
+    let app = "/Applications/Mail.app/Contents/"
+    var helper = connection()
+    helper.program = app + "Frameworks/Helper.app/Contents/MacOS/Helper"
+    #expect(helper.matches(Connection.appSearch(for: app + "MacOS/Mail")))
+    #expect(Connection.appSearch(for: helper.program) == "/Applications/Mail.app/")
+    #expect(Connection.appSearch(for: "/usr/bin/curl") == "/usr/bin/curl")
 }
 
 @Test func writesShortRates() {

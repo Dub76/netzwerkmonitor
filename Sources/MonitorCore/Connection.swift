@@ -82,6 +82,11 @@ public struct Connection: Identifiable, Equatable, Sendable {
     /// `Safari` for `/Applications/Safari.app/Contents/MacOS/Safari`; helpers count as their outer app.
     public var appName: String { Self.appName(of: program) }
 
+    /// Finds all programs of the same app in the log: the path up to the outer `.app`, or the whole path without one.
+    public static func appSearch(for program: String) -> String {
+        program.range(of: ".app/").map { String(program[..<$0.upperBound]) } ?? program
+    }
+
     public static func appName(of program: String) -> String {
         let parts = program.split(separator: "/")
         if let bundle = parts.first(where: { $0.hasSuffix(".app") }) { return String(bundle.dropLast(4)) }

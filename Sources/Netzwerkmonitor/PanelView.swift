@@ -20,13 +20,13 @@ struct PanelView: View {
                 if model.recentPrograms.isEmpty { placeholder("Noch keine", "hourglass", .secondary) }
                 ForEach(model.recentPrograms, id: \.self) { program in
                     let count = model.openCounts[Connection.appName(of: program)] ?? 0
-                    row(program, detail: count > 0 ? "\(count) offen" : "") { show(.log, search: program) }
+                    row(program, detail: count > 0 ? "\(count) offen" : "") { show(.log, search: Connection.appSearch(for: program)) }
                 }
             }
             section("Zuletzt blockiert") {
                 if model.recentlyBlocked.isEmpty { placeholder("Nichts blockiert", "checkmark.shield.fill", .green) }
                 ForEach(model.recentlyBlocked) { blocked in
-                    row(blocked.program, detail: blocked.remote.host, isBlocked: true) { show(.blocked, search: blocked.program) }
+                    row(blocked.program, detail: blocked.remote.host, isBlocked: true) { show(.blocked, search: Connection.appSearch(for: blocked.program)) }
                 }
             }
             section {
@@ -45,7 +45,11 @@ struct PanelView: View {
         }
         .padding(12)
         .frame(width: 320)
-        .onAppear { model.isPanelOpen = true }
+        .onAppear {
+            model.isPanelOpen = true
+            // macOS keeps the closed panel, and the setting can change in System Settings.
+            startsAtLogin = SMAppService.mainApp.status == .enabled
+        }
         .onDisappear { model.isPanelOpen = false }
     }
 
