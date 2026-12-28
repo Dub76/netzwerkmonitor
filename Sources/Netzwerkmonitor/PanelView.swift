@@ -1,4 +1,3 @@
-import Charts
 import MonitorCore
 import ServiceManagement
 import SwiftUI
@@ -11,52 +10,91 @@ struct PanelView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let problem = model.problem {
-                Label("Aufzeichnung gestört: \(problem)", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+            header
+            HStack(spacing: 8) {
+                RateTile(model: model, title: "Gesendet", symbol: "arrow.up", color: .purple, value: \.bytesOut)
+                RateTile(model: model, title: "Empfangen", symbol: "arrow.down", color: .blue, value: \.bytesIn)
             }
             TrafficChart(model: model)
             section("Letzte Netzwerkaktivität") {
-                if model.recentPrograms.isEmpty { Text("Noch keine").foregroundStyle(.secondary) }
+                if model.recentPrograms.isEmpty { placeholder("Noch keine", "hourglass", .secondary) }
                 ForEach(model.recentPrograms, id: \.self) { program in
-                    row(program) { show(.log, search: program) }
+                    let count = model.openCounts[Connection.appName(of: program)] ?? 0
+                    row(program, detail: count > 0 ? "\(count) offen" : "") { show(.log, search: program) }
                 }
             }
             section("Zuletzt blockiert") {
-                if model.recentlyBlocked.isEmpty { Text("Nichts").foregroundStyle(.secondary) }
+                if model.recentlyBlocked.isEmpty { placeholder("Nichts blockiert", "checkmark.shield.fill", .green) }
                 ForEach(model.recentlyBlocked) { blocked in
-                    row(blocked.program, detail: blocked.remote.host) { show(.blocked, search: blocked.program) }
+                    row(blocked.program, detail: blocked.remote.host, isBlocked: true) { show(.blocked, search: blocked.program) }
                 }
             }
-            Divider()
-            VStack(alignment: .leading, spacing: 0) {
-                Button("Verbindungen anzeigen") { show(.active) }
-                Button("Regeln in LuLu verwalten …") { model.openLuLu() }
+            section {
+                action("Verbindungen anzeigen", "list.bullet.rectangle") { show(.active) }
+                action("Regeln in LuLu verwalten …", "shield.lefthalf.filled") { model.openLuLu() }
+                Toggle(isOn: Binding(get: { startsAtLogin }, set: setStartsAtLogin)) {
+                    PanelLabel(title: "Beim Anmelden starten", symbol: "person.crop.circle").frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .frame(minHeight: 28)
+                .padding(.horizontal, 8)
+                action("Netzwerkmonitor beenden", "power") { NSApp.terminate(nil) }
+                    .help("Danach wird nichts mehr aufgezeichnet.")
             }
-            .buttonStyle(PanelRowStyle())
-            Toggle("Beim Anmelden starten", isOn: Binding(get: { startsAtLogin }, set: setStartsAtLogin))
-            Divider()
-            Button("Netzwerkmonitor beenden") { NSApp.terminate(nil) }.buttonStyle(PanelRowStyle())
         }
-        .padding(16)
-        .frame(width: 300)
+        .padding(12)
+        .frame(width: 320)
         .onAppear { model.isPanelOpen = true }
         .onDisappear { model.isPanelOpen = false }
     }
 
-    private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(.headline).foregroundStyle(.secondary).padding(.bottom, 4)
-            content()
+    private var header: some View {
+        HStack(spacing: 8) {
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 32, height: 32).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Netzwerkmonitor").font(.headline)
+                if let problem = model.problem {
+                    Label("Gestört: \(problem)", systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.red)
+                } else {
+                    HStack(spacing: 4) {
+                        Circle().fill(.green).frame(width: 6, height: 6)
+                        Text("Zeichnet auf").font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 4)
+    }
+
+    private func section(_ title: String? = nil, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let title { Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.leading, 8) }
+            VStack(alignment: .leading, spacing: 0, content: content).padding(4).card()
         }
     }
 
-    private func row(_ program: String, detail: String = "", action: @escaping () -> Void) -> some View {
+    private func placeholder(_ text: String, _ symbol: String, _ color: Color) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).foregroundStyle(color).frame(width: 20)
+            Text(text).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+        .padding(.horizontal, 8)
+    }
+
+    private func action(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { PanelLabel(title: title, symbol: symbol) }.buttonStyle(PanelRowStyle())
+    }
+
+    private func row(_ program: String, detail: String, isBlocked: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack {
-                Image(nsImage: ProgramIcon.of(program)).resizable().frame(width: 16, height: 16)
+            HStack(spacing: 8) {
+                ProgramIcon(program: program, size: 20)
                 Text(Connection.appName(of: program)).lineLimit(1)
                 Spacer()
-                Text(detail).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                if isBlocked { Image(systemName: "nosign").foregroundStyle(.red).accessibilityLabel("Blockiert") }
+                Text(detail).font(.callout).monospacedDigit().foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
         }
         .buttonStyle(PanelRowStyle())
@@ -80,16 +118,59 @@ struct PanelView: View {
 }
 
 /// A view of its own, so that a new rate does not update the whole panel.
+private struct RateTile: View {
+    let model: MonitorModel
+    let title: String
+    let symbol: String
+    let color: Color
+    let value: KeyPath<Traffic, Int64>
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label(title, systemImage: symbol).font(.callout.weight(.semibold)).foregroundStyle(color)
+            Text(perSecond(model.rate[keyPath: value])).font(.title2.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+            Text("max. \(perSecond(model.history.map { $0[keyPath: value] }.max() ?? 0))").font(.caption).monospacedDigit().foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .card()
+        .accessibilityElement(children: .combine)
+    }
+}
+
 private struct TrafficChart: View {
     let model: MonitorModel
 
     var body: some View {
+        let history = model.history
         VStack(spacing: 4) {
-            legend("Gesendet", "arrow.up", .purple, now: model.rate.bytesOut, peak: model.history.map(\.bytesOut).max() ?? 0)
-            // Each half has its own scale, otherwise uploads disappear next to downloads.
-            half(\.bytesOut, .purple, isUpward: true)
-            half(\.bytesIn, .blue, isUpward: false)
-            legend("Empfangen", "arrow.down", .blue, now: model.rate.bytesIn, peak: model.history.map(\.bytesIn).max() ?? 0)
+            Canvas { context, size in
+                let step = size.width / CGFloat(history.count)
+                let middle = size.height / 2
+                draw(\.bytesOut, .purple, up: true)
+                draw(\.bytesIn, .blue, up: false)
+
+                func draw(_ value: KeyPath<Traffic, Int64>, _ color: Color, up: Bool) {
+                    // Each half has its own scale, and at least 10 KB/s, so that background noise does not look like a big transfer.
+                    let top = Double(max(history.map { $0[keyPath: value] }.max() ?? 0, 10_000))
+                    let gradient = Gradient(colors: [color.opacity(0.55), color])
+                    for (index, traffic) in history.enumerated() {
+                        func bar(_ height: CGFloat) -> Path {
+                            let frame = CGRect(x: CGFloat(index) * step + 1, y: up ? middle - 1 - height : middle + 1, width: step - 2, height: height)
+                            return Path(roundedRect: frame, cornerRadius: 1.5)
+                        }
+                        context.fill(bar(middle - 1), with: .color(.primary.opacity(0.06)))
+                        let bytes = traffic[keyPath: value]
+                        guard bytes > 0 else { continue }
+                        // The square root keeps small transfers visible next to a peak.
+                        let height = max(2, (middle - 1) * (Double(bytes) / top).squareRoot())
+                        context.fill(bar(height), with: .linearGradient(
+                            gradient, startPoint: CGPoint(x: 0, y: middle), endPoint: CGPoint(x: 0, y: up ? 0 : size.height)))
+                    }
+                }
+            }
+            .frame(height: 88)
+            .accessibilityHidden(true)
             HStack {
                 Text("Vor 5 Minuten")
                 Spacer()
@@ -98,45 +179,42 @@ private struct TrafficChart: View {
             .font(.caption)
             .foregroundStyle(.secondary)
         }
+        .padding(12)
+        .card()
     }
+}
 
-    private func half(_ value: KeyPath<Traffic, Int64>, _ color: Color, isUpward: Bool) -> some View {
-        // At least 10 KB/s, so that background noise does not look like a big transfer.
-        let top = Double(max(model.history.map { $0[keyPath: value] }.max() ?? 0, 10_000))
-        return Chart(Array(model.history.enumerated()), id: \.offset) { index, traffic in
-            BarMark(x: .value("Zeit", index), y: .value("Rate", Double(traffic[keyPath: value]) * (isUpward ? 1 : -1)), width: 3)
-                .foregroundStyle(color)
-        }
-        .chartXAxis(.hidden)
-        .chartYAxis(.hidden)
-        .chartXScale(domain: -1...50)
-        .chartYScale(domain: isUpward ? 0...top : -top...0)
-        .frame(height: 48)
-        .accessibilityHidden(true)
-    }
+private struct PanelLabel: View {
+    let title: String
+    let symbol: String
 
-    private func legend(_ title: String, _ symbol: String, _ color: Color, now: Int64, peak: Int64) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: symbol).foregroundStyle(color)
-            Text("\(title) \(perSecond(now))")
-            Spacer()
-            Text("max. \(perSecond(peak))").foregroundStyle(.secondary)
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 20)
+            Text(title)
         }
-        .font(.callout)
-        .monospacedDigit()
-        .accessibilityElement(children: .combine)
     }
+}
+
+private extension View {
+    func card() -> some View { background(.primary.opacity(0.05), in: .rect(cornerRadius: 12)) }
 }
 
 /// A row that reacts to the pointer like a menu item.
 private struct PanelRowStyle: ButtonStyle {
-    @State private var isHovered = false
+    func makeBody(configuration: Configuration) -> some View { Row(configuration: configuration) }
 
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
-            .contentShape(.rect)
-            .background(.quaternary.opacity(configuration.isPressed ? 1 : isHovered ? 0.6 : 0), in: .rect(cornerRadius: 6).inset(by: -4))
-            .onHover { isHovered = $0 }
+    private struct Row: View {
+        let configuration: Configuration
+        @State private var isHovered = false
+
+        var body: some View {
+            configuration.label
+                .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                .padding(.horizontal, 8)
+                .contentShape(.rect)
+                .background(.primary.opacity(configuration.isPressed ? 0.16 : isHovered ? 0.08 : 0), in: .rect(cornerRadius: 8))
+                .onHover { isHovered = $0 }
+        }
     }
 }

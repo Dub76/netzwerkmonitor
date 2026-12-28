@@ -32,7 +32,7 @@ struct MonitorView: View {
     private var table: some View {
         Table(model.rows, selection: $selection, sortOrder: $model.sortOrder) {
             TableColumn("App", value: \.appName) { row in
-                Label { Text(row.appName) } icon: { Image(nsImage: ProgramIcon.of(row.program)).resizable().frame(width: 16, height: 16) }
+                Label { Text(row.appName) } icon: { ProgramIcon(program: row.program, size: 16) }
                     .help(row.program)
             }
             .width(min: 120, ideal: 180)
@@ -119,14 +119,30 @@ extension Connection {
     var statusSymbol: String { blockedBy != nil ? "nosign" : direction == .incoming ? "arrow.down.left" : "arrow.up.right" }
 }
 
-/// The table asks for icons on every redraw, and macOS loads them from disk.
-@MainActor enum ProgramIcon {
+/// The icon of an app, or a plain symbol for system programs, which all share the same Finder icon.
+struct ProgramIcon: View {
+    let program: String
+    let size: CGFloat
+
+    var body: some View {
+        if let icon = Self.appIcon(program) {
+            Image(nsImage: icon).resizable().frame(width: size, height: size)
+        } else {
+            Image(systemName: "gearshape.fill")
+                .font(.system(size: size * 0.55))
+                .foregroundStyle(.white)
+                .frame(width: size, height: size)
+                .background(Color.gray.gradient, in: .rect(cornerRadius: size * 0.25))
+        }
+    }
+
+    /// The table asks for icons on every redraw, and macOS loads them from disk.
     private static var cache: [String: NSImage] = [:]
 
-    static func of(_ program: String) -> NSImage {
+    private static func appIcon(_ program: String) -> NSImage? {
+        guard let end = program.range(of: ".app/") else { return nil }
         if let icon = cache[program] { return icon }
-        let bundle = program.range(of: ".app/").map { String(program[..<$0.lowerBound]) + ".app" }
-        let icon = NSWorkspace.shared.icon(forFile: bundle ?? program)
+        let icon = NSWorkspace.shared.icon(forFile: program[..<end.lowerBound] + ".app")
         cache[program] = icon
         return icon
     }

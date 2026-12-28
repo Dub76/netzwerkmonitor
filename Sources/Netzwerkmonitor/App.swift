@@ -54,29 +54,50 @@ struct MenuBarLabel: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Image(nsImage: Self.image(model.rate))
-            .accessibilityLabel("Netzwerk: \(perSecond(model.rate.bytesOut)) gesendet, \(perSecond(model.rate.bytesIn)) empfangen")
+        let current = model.latestRates.last ?? Traffic()
+        Image(nsImage: Self.image(model.latestRates))
+            .accessibilityLabel("Netzwerk: \(perSecond(current.bytesOut)) gesendet, \(perSecond(current.bytesIn)) empfangen")
             .onAppear { AppDelegate.openMonitor = { openWindow(id: "monitor") } }
     }
 
     /// Drawn as an image, because a menu bar label can not have two lines of text. The width is fixed, so that other items do not move.
-    static func image(_ rate: Traffic) -> NSImage {
-        let size = NSSize(width: 39, height: 20)
+    static func image(_ rates: [Traffic]) -> NSImage {
+        let size = NSSize(width: 49, height: 20)
         let image = NSImage(size: size, flipped: true) { _ in
-            // The same colors as in the panel.
-            for (line, arrow, color, bytes) in [(0.0, "↑", NSColor.systemPurple, rate.bytesOut), (1.0, "↓", .systemBlue, rate.bytesIn)] {
-                let text = NSAttributedString(string: compactRate(bytes), attributes: [
-                    .font: NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .medium), .foregroundColor: NSColor.labelColor])
-                let y = line * 10 - 0.5
-                NSAttributedString(string: arrow, attributes: [.font: NSFont.systemFont(ofSize: 10, weight: .heavy), .foregroundColor: color])
-                    .draw(at: NSPoint(x: 0, y: y - 1))
-                text.draw(at: NSPoint(x: size.width - text.size().width, y: y))
-            }
+            let current = rates.last ?? Traffic()
+            // The same colors as in the panel, the same shape as the app icon.
+            drawHalf(rates.map(\.bytesOut), .systemPurple, up: true)
+            drawHalf(rates.map(\.bytesIn), .systemBlue, up: false)
+            drawText(current.bytesOut, y: -0.5)
+            drawText(current.bytesIn, y: 9)
             return true
         }
         // Not a template, that would remove the colors. Drawn again each time, so that the text fits a light or dark menu bar.
         image.cacheMode = .never
         return image
+
+        func drawHalf(_ values: [Int64], _ color: NSColor, up: Bool) {
+            for (index, bytes) in values.enumerated() {
+                // From 1 KB/s to 10 MB/s, each step of ten adds the same height. Below that a dot stays.
+                let share = min(max(log10(Double(max(bytes, 1)) / 1000) / 4, 0), 1)
+                let height = 2.5 + 6 * share
+                color.withAlphaComponent(share > 0 ? 1 : 0.45).setFill()
+                let frame = NSRect(x: Double(index) * 3.5, y: up ? 9.5 - height : 10.5, width: 2.5, height: height)
+                NSBezierPath(roundedRect: frame, xRadius: 1.25, yRadius: 1.25).fill()
+            }
+        }
+
+        func drawText(_ bytes: Int64, y: Double) {
+            let parts = compactRate(bytes).split(separator: " ")
+            let text = NSMutableAttributedString(string: String(parts[0]), attributes: [.font: font(10, .semibold), .foregroundColor: NSColor.labelColor])
+            text.append(NSAttributedString(string: "\u{200A}" + parts[1], attributes: [.font: font(8, .semibold), .foregroundColor: NSColor.secondaryLabelColor]))
+            text.draw(at: NSPoint(x: size.width - text.size().width, y: y - 1))
+        }
+
+        func font(_ size: Double, _ weight: NSFont.Weight) -> NSFont {
+            let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
+            return font.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: size) } ?? font
+        }
     }
 }
 

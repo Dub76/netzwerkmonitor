@@ -23,11 +23,15 @@ final class MonitorModel {
     var isWindowOpen = false { didSet { reload() } }
     private(set) var rows: [Connection] = []
     private(set) var rate = Traffic()
+    /// The last five rates, ten seconds, for the menu bar. In whole KB/s, because macOS spends CPU time on every change there.
+    private(set) var latestRates = [Traffic](repeating: Traffic(), count: 5)
     @ObservationIgnored private var samples = [Traffic](repeating: Traffic(), count: 50)
     /// The highest rate of each six seconds of the last five minutes, oldest first. Only kept up to date while the panel is open,
     /// because macOS keeps the closed panel and would draw the charts again and again.
     private(set) var history = [Traffic](repeating: Traffic(), count: 50)
     private(set) var recentPrograms: [String] = []
+    /// Open connections per app name.
+    private(set) var openCounts: [String: Int] = [:]
     private(set) var recentlyBlocked: [Connection] = []
     var isPanelOpen = false { didSet { Task { await refreshPanel() } } }
     private(set) var problem: String?
@@ -47,6 +51,7 @@ final class MonitorModel {
                 return Traffic(bytesIn: Int64(bytesIn), bytesOut: Int64(bytesOut))
             }
             recentPrograms = sample.map(\.program)
+            openCounts = ["Mail": 12, "sshd-session": 1]
             recentlyBlocked = sample.filter { $0.blockedBy != nil }
             return
         }
@@ -71,6 +76,9 @@ final class MonitorModel {
         while true {
             let (newRate, newProblem) = (await recorder.rate, await recorder.problem)
             if rate != newRate { rate = newRate }
+            let rounded = Traffic(bytesIn: (newRate.bytesIn + 500) / 1000 * 1000, bytesOut: (newRate.bytesOut + 500) / 1000 * 1000)
+            let newLatest = Array(latestRates.dropFirst()) + [rounded]
+            if latestRates != newLatest { latestRates = newLatest }
             if round % 3 == 0 { samples = samples.dropFirst() + [newRate] } else {
                 samples[49] = Traffic(bytesIn: max(samples[49].bytesIn, newRate.bytesIn), bytesOut: max(samples[49].bytesOut, newRate.bytesOut))
             }
@@ -92,6 +100,7 @@ final class MonitorModel {
         guard isPanelOpen, let recorder else { return }
         history = samples
         recentPrograms = await recorder.recentPrograms
+        openCounts = Dictionary(await recorder.active.map { ($0.appName, 1) }, uniquingKeysWith: +)
         // One app that keeps trying should not fill the whole list.
         let blocked = (try? await recorder.log(onlyBlocked: true, limit: 200)) ?? []
         var seen = Set<String>()

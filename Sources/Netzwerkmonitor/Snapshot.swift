@@ -26,7 +26,9 @@ import SwiftUI
             ("panel-empty", { NSHostingController(rootView: PanelView(model: empty)) }),
         ]
         let labels = HStack(spacing: 24) {
-            ForEach([Int64(0), 86_000, 1_240_000, 999_000_000], id: \.self) { Image(nsImage: MenuBarLabel.image(Traffic(bytesIn: $0, bytesOut: 999_000))) }
+            ForEach([[Int64(0), 0, 0, 0, 0], [2, 40, 9, 300, 86], [1_200, 5_000, 800, 90, 1_240], [999_000, 5, 80_000, 0, 999_000]], id: \.self) { rates in
+                Image(nsImage: MenuBarLabel.image(rates.map { Traffic(bytesIn: $0 * 1000, bytesOut: $0 * 90) }))
+            }
         }
         for (name, appearance, background) in [("light", NSAppearance.Name.aqua, Color.white), ("dark", .darkAqua, .black)] {
             let renderer = ImageRenderer(content: labels.padding(12).background(background))
