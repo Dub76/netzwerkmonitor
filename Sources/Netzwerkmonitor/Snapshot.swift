@@ -19,9 +19,16 @@ import SwiftUI
     static func write(to folder: URL) async {
         let empty = MonitorModel(sample: [])
         empty.scope = .blocked
+        // Public name servers and web sites.
+        let map = MonitorModel(sample: ["8.8.8.8", "8.8.4.4", "193.99.144.80", "193.0.6.139", "202.12.29.175", "200.160.2.3", "196.216.2.6", "192.168.1.1"].enumerated().map {
+            Connection(started: .now, lastSeen: .now, program: rows[$0 % 3].program, transport: "tcp4", local: "", remote: Endpoint(host: $1, port: 443),
+                       direction: .outgoing, bytesIn: Int64($0 * 700_000), bytesOut: 900_000)
+        })
+        map.scope = .map
         let views: [(String, () -> NSViewController)] = [
             ("rows", { NSHostingController(rootView: MonitorView(model: AppDelegate.model).frame(width: 980, height: 420)) }),
             ("empty", { NSHostingController(rootView: MonitorView(model: empty).frame(width: 980, height: 420)) }),
+            ("map", { NSHostingController(rootView: MonitorView(model: map).frame(width: 980, height: 560)) }),
             ("panel", { NSHostingController(rootView: PanelView(model: AppDelegate.model)) }),
             ("settings", { NSHostingController(rootView: SettingsView(model: empty)) }),
             ("panel-empty", { NSHostingController(rootView: PanelView(model: empty)) }),

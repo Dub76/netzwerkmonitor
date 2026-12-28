@@ -6,8 +6,7 @@ struct MonitorView: View {
     @State private var selection = Set<Connection.ID>()
 
     var body: some View {
-        table
-            .overlay { if model.rows.isEmpty { emptyState } }
+        content
             .safeAreaInset(edge: .bottom, spacing: 0) { StatusBar(model: model) }
             .searchable(text: $model.search, prompt: "App, Adresse oder Port")
             .toolbar {
@@ -27,6 +26,14 @@ struct MonitorView: View {
                 }
             }
             .frame(minWidth: 820, minHeight: 360)
+    }
+
+    @ViewBuilder private var content: some View {
+        if model.scope == .map {
+            MapView(model: model)
+        } else {
+            table.overlay { if model.rows.isEmpty { emptyState } }
+        }
     }
 
     private var table: some View {
@@ -92,7 +99,7 @@ private struct StatusBar: View {
         HStack {
             if let problem = model.problem {
                 Label("Aufzeichnung gestört: \(problem)", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
-            } else if model.scope != .active, model.rows.count == MonitorModel.logLimit {
+            } else if !model.scope.isLive, model.rows.count == MonitorModel.logLimit {
                 Text("Neueste \(model.rows.count) Einträge, der Export enthält alle")
             } else {
                 Text(model.rows.count == 1 ? "1 Verbindung" : "\(model.rows.count) Verbindungen")

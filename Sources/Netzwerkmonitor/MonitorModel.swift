@@ -2,8 +2,10 @@ import AppKit
 import MonitorCore
 
 enum Scope: String, CaseIterable, Identifiable {
-    case active = "Aktiv", log = "Protokoll", blocked = "Blockiert"
+    case active = "Aktiv", log = "Protokoll", blocked = "Blockiert", map = "Karte"
     var id: Self { self }
+    /// Shows the open connections, not the log.
+    var isLive: Bool { self == .active || self == .map }
 }
 
 @MainActor @Observable
@@ -86,7 +88,7 @@ final class MonitorModel {
             await refreshPanel()
             if problem != newProblem { problem = newProblem }
             // Reading and sorting the log costs more than the short list of open connections.
-            if isWindowVisible, scope == .active || round % 5 == 0 { reload() }
+            if isWindowVisible, scope.isLive || round % 5 == 0 { reload() }
             round += 1
             try? await Task.sleep(for: .seconds(2))
         }
@@ -127,7 +129,7 @@ final class MonitorModel {
     private func connections(_ recorder: Recorder, limit: Int) async throws -> [Connection] {
         let search = search.trimmingCharacters(in: .whitespaces)
         return switch scope {
-        case .active: await recorder.active.filter { $0.matches(search) && !(hidesLocal && $0.remote.isThisMac) }
+        case .active, .map: await recorder.active.filter { $0.matches(search) && !(hidesLocal && $0.remote.isThisMac) }
         case .log, .blocked: try await recorder.log(search: search, onlyBlocked: scope == .blocked, hidesLocal: hidesLocal, limit: limit)
         }
     }

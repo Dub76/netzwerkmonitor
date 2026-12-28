@@ -8,7 +8,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$(swift build -c release --show-bin-path)/Netzwerkmonitor" "$app/Contents/MacOS/"
 # Resources is generated from the icon file, again when that changed.
 if [ ! -f Resources/Assets.car ] || [ -n "$(find Icon -newer Resources/Assets.car)" ]; then tools/make_icon.sh; fi
-cp Resources/Assets.car Resources/AppIcon.icns "$app/Contents/Resources/"
+cp Resources/Assets.car Resources/AppIcon.icns Map/countries.bin Map/world.json "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

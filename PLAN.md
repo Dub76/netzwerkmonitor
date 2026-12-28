@@ -41,6 +41,8 @@ Die eigene App ändert keine LuLu-Regeln. Ein Knopf öffnet LuLu.
 
 ## Bekannte Grenzen
 
+- Karte: Das Land ist eine Schätzung nach DB-IP Lite. Große Anbieter nutzen eine Adresse oft in mehreren Ländern. Die Daten altern, neue erzeugt `tools/make_map.py`.
+- Karte: Die Linien beginnen in dem Land, das in den Systemeinstellungen als Region steht, nicht am echten Standort.
 - Verbindungen, die zwischen zwei Abfragen beginnen und enden, können fehlen.
 - Ziele erscheinen als IP-Adresse. Den Domainnamen wie bei Little Snitch gibt es nicht; Reverse-DNS liefert oft nur den CDN-Namen.
 - Das Protokoll läuft nur, solange die App läuft.
@@ -50,4 +52,4 @@ Die eigene App ändert keine LuLu-Regeln. Ein Knopf öffnet LuLu.
 
 ## Nicht enthalten
 
-Eigene Regelverwaltung, Weltkarte, Sperrlisten (kann LuLu selbst).
+Eigene Regelverwaltung, Sperrlisten (kann LuLu selbst).

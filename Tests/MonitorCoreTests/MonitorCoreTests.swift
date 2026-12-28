@@ -194,6 +194,21 @@ private func connection(_ host: String = "192.0.2.1", seen: Date = now, blockedB
     #expect(Connection.appSearch(for: "/usr/bin/curl") == "/usr/bin/curl")
 }
 
+@MainActor @Test func findsCountries() throws {
+    let world = try World(folder: URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Map").standardized)
+    for (host, country) in [("8.8.8.8", "US"), ("193.99.144.80", "DE"), ("2a02:2e0:3fe:1001:302::", "DE"), ("192.168.1.1", nil), ("127.0.0.1", nil),
+                            ("0.0.0.0", nil), ("255.255.255.255", nil), ("::1", nil), ("fe80::1%en0", nil), ("fd00::1", nil), ("example.com", nil)] as [(String, String?)] {
+        #expect(world.lookup.country(of: host) == country, "\(host)")
+    }
+    #expect(world.center(of: "SG") != nil && world.center(of: "GI") != nil && world.center(of: "") == nil)
+
+    var large = connection("8.8.8.8")
+    large.bytesIn = 1000
+    let places = Place.all([connection("193.99.144.80"), large, connection("8.8.4.4"), connection("10.0.0.1")]) { world.lookup.country(of: $0) }
+    #expect(places.map(\.id) == ["US", "", "DE"] || places.map(\.id) == ["US", "DE", ""])
+    #expect(places[0].connections.count == 2 && places[0].traffic == Traffic(bytesIn: 1005, bytesOut: 12))
+}
+
 @Test func remembersColors() throws {
     let name = "test-\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: name))
