@@ -157,6 +157,7 @@ final class MonitorModel {
             alert.runModal()
             return
         }
+        AppDelegate.closePanel?()
         NSWorkspace.shared.openApplication(at: app, configuration: .init())
     }
 }

@@ -117,6 +117,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Only views can open SwiftUI windows, so the menu bar label leaves its action here.
     @MainActor static var openMonitor: (() -> Void)?
+    /// Set by the panel, only its view can close it.
+    @MainActor static var closePanel: (() -> Void)?
 
     /// Opening the app again shows the window, also when the menu bar has no room for the item.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {

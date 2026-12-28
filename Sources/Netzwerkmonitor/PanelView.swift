@@ -54,6 +54,7 @@ struct PanelView: View {
         .frame(width: 320)
         .onAppear {
             model.isPanelOpen = true
+            AppDelegate.closePanel = closePanel
             // macOS keeps the closed panel, and the setting can change in System Settings.
             startsAtLogin = SMAppService.mainApp.status == .enabled
         }
@@ -114,10 +115,10 @@ struct PanelView: View {
 
     /// The panel lies above all windows and would cover the one that opens.
     private func closePanel() {
-        let panel = NSApp.windows.first { $0.isVisible && $0.level == .popUpMenu }
+        guard let panel = NSApp.windows.first(where: { $0.isVisible && $0.level == .popUpMenu }) else { return }
         dismiss()
         // In case macOS ignores `dismiss` for the panel of a menu bar item.
-        Task { if panel?.isVisible == true { panel?.orderOut(nil) } }
+        Task { if panel.isVisible { panel.orderOut(nil) } }
     }
 
     private func show(_ scope: Scope, search: String = "") {
