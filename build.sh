@@ -4,8 +4,11 @@ set -e
 cd "$(dirname "$0")"
 swift build -c release -Xswiftc -gnone
 app="dist/Netzwerkmonitor.app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$(swift build -c release --show-bin-path)/Netzwerkmonitor" "$app/Contents/MacOS/"
+# Resources is generated from the icon file, again when that changed.
+if [ ! -f Resources/Assets.car ] || [ -n "$(find Icon -newer Resources/Assets.car)" ]; then tools/make_icon.sh; fi
+cp Resources/Assets.car Resources/AppIcon.icns "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -13,6 +16,8 @@ cat > "$app/Contents/Info.plist" <<P
   <key>CFBundleIdentifier</key><string>io.github.dub76.netzwerkmonitor</string>
   <key>CFBundleName</key><string>Netzwerkmonitor</string>
   <key>CFBundleExecutable</key><string>Netzwerkmonitor</string>
+  <key>CFBundleIconName</key><string>AppIcon</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>CFBundleVersion</key><string>1</string>
