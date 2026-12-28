@@ -2,15 +2,23 @@ import SwiftUI
 
 /// The colors for sent and received data in the menu bar and the panel.
 struct ChartColors: Equatable {
-    /// System colors, they fit a light or dark background by themselves. Without red, that means blocked.
+    /// All of them fit a light or dark background by themselves. Without red, that means blocked.
     static let palettes: [(name: String, colors: ChartColors)] = [
         ("Standard", ChartColors()),
+        ("Icon", ChartColors(sent: adaptive(light: (0, 0.55, 0.53), dark: (0, 0.78, 0.74)), received: adaptive(light: (0.42, 0.75, 0.73), dark: (0, 0.54, 0.51)))),
         ("Wiese", ChartColors(sent: .systemGreen, received: .systemBlue)),
         ("Beere", ChartColors(sent: .systemPink, received: .systemIndigo)),
         ("Ozean", ChartColors(sent: .systemMint, received: .systemBlue)),
         ("Kontrast", ChartColors(sent: .systemYellow, received: .systemBlue)),
         ("Graphit", ChartColors(sent: .labelColor, received: .systemGray)),
     ]
+
+    private static func adaptive(light: (Double, Double, Double), dark: (Double, Double, Double)) -> NSColor {
+        NSColor(name: nil) { appearance in
+            let (red, green, blue) = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+            return NSColor(srgbRed: red, green: green, blue: blue, alpha: 1)
+        }
+    }
 
     var sent: NSColor
     var received: NSColor
@@ -49,7 +57,7 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section("Farbvorgaben") {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
                     ForEach(ChartColors.palettes, id: \.name) { palette in
                         PaletteButton(name: palette.name, colors: palette.colors, isSelected: model.colors == palette.colors) { model.colors = palette.colors }
                     }
