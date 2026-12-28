@@ -25,6 +25,17 @@ import SwiftUI
             ("panel", { NSHostingController(rootView: PanelView(model: AppDelegate.model)) }),
             ("panel-empty", { NSHostingController(rootView: PanelView(model: empty)) }),
         ]
+        let labels = HStack(spacing: 24) {
+            ForEach([Int64(0), 86_000, 1_240_000, 999_000_000], id: \.self) { Image(nsImage: MenuBarLabel.image(Traffic(bytesIn: $0, bytesOut: 999_000))) }
+        }
+        for (name, appearance, background) in [("light", NSAppearance.Name.aqua, Color.white), ("dark", .darkAqua, .black)] {
+            let renderer = ImageRenderer(content: labels.padding(12).background(background))
+            renderer.scale = 4
+            NSAppearance(named: appearance)?.performAsCurrentDrawingAppearance {
+                guard let image = renderer.cgImage else { return }
+                try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "menubar-\(name).png"))
+            }
+        }
         for (name, makeController) in views {
             for (scheme, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
                 let window = NSWindow(contentViewController: makeController())

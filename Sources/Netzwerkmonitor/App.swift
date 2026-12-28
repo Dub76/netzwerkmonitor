@@ -49,14 +49,34 @@ struct NetzwerkmonitorApp: App {
     }
 }
 
-private struct MenuBarLabel: View {
+struct MenuBarLabel: View {
     let model: MonitorModel
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Text("↓ \(perSecond(model.rate.bytesIn))  ↑ \(perSecond(model.rate.bytesOut))")
-            .monospacedDigit()
+        Image(nsImage: Self.image(model.rate))
+            .accessibilityLabel("Netzwerk: \(perSecond(model.rate.bytesOut)) gesendet, \(perSecond(model.rate.bytesIn)) empfangen")
             .onAppear { AppDelegate.openMonitor = { openWindow(id: "monitor") } }
+    }
+
+    /// Drawn as an image, because a menu bar label can not have two lines of text. The width is fixed, so that other items do not move.
+    static func image(_ rate: Traffic) -> NSImage {
+        let size = NSSize(width: 39, height: 20)
+        let image = NSImage(size: size, flipped: true) { _ in
+            // The same colors as in the panel.
+            for (line, arrow, color, bytes) in [(0.0, "↑", NSColor.systemPurple, rate.bytesOut), (1.0, "↓", .systemBlue, rate.bytesIn)] {
+                let text = NSAttributedString(string: compactRate(bytes), attributes: [
+                    .font: NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .medium), .foregroundColor: NSColor.labelColor])
+                let y = line * 10 - 0.5
+                NSAttributedString(string: arrow, attributes: [.font: NSFont.systemFont(ofSize: 10, weight: .heavy), .foregroundColor: color])
+                    .draw(at: NSPoint(x: 0, y: y - 1))
+                text.draw(at: NSPoint(x: size.width - text.size().width, y: y))
+            }
+            return true
+        }
+        // Not a template, that would remove the colors. Drawn again each time, so that the text fits a light or dark menu bar.
+        image.cacheMode = .never
+        return image
     }
 }
 

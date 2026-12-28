@@ -37,6 +37,19 @@ public struct Traffic: Equatable, Sendable {
     }
 }
 
+/// At most four characters plus a space, for the menu bar: `0 K`, `86 K`, `1,2 M`, `340 M`.
+public func compactRate(_ bytes: Int64, locale: Locale = .current) -> String {
+    var value = Double(bytes) / 1000
+    var units = ["K", "M", "G"][...]
+    // 999.5 would be shown as 1000.
+    while value >= 999.5, units.count > 1 {
+        value /= 1000
+        units.removeFirst()
+    }
+    let digits = units.first != "K" && value < 9.95 ? 1 : 0
+    return value.formatted(.number.precision(.fractionLength(digits)).locale(locale)) + " " + units.first!
+}
+
 public struct Connection: Identifiable, Equatable, Sendable {
     public var id: UUID
     public var started: Date

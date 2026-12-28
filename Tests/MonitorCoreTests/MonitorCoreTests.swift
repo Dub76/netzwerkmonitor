@@ -162,6 +162,14 @@ private func connection(_ host: String = "192.0.2.1", seen: Date = now, blockedB
     #expect(Recorder.recent(["/a", "/b"], adding: [busy("/b"), busy("/a")]) == ["/a", "/b"])
 }
 
+@Test func writesShortRates() {
+    let german = Locale(identifier: "de_DE")
+    for (bytes, text) in [(0, "0 K"), (499, "0 K"), (86_000, "86 K"), (999_499, "999 K"), (999_500, "1,0 M"), (1_240_000, "1,2 M"),
+                          (9_960_000, "10 M"), (340_000_000, "340 M"), (2_500_000_000, "2,5 G")] as [(Int64, String)] {
+        #expect(compactRate(bytes, locale: german) == text)
+    }
+}
+
 @Test func writesCSV() {
     var row = connection(blockedBy: #"a "quoted"; rule"#)
     row.program = "/Applications/A;B.app/Contents/MacOS/A"
