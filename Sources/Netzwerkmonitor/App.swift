@@ -46,6 +46,8 @@ struct NetzwerkmonitorApp: App {
             }
             ToolbarCommands()
         }
+
+        Settings { SettingsView(model: model) }
     }
 }
 
@@ -55,19 +57,19 @@ struct MenuBarLabel: View {
 
     var body: some View {
         let current = model.latestRates.last ?? Traffic()
-        Image(nsImage: Self.image(model.latestRates))
+        Image(nsImage: Self.image(model.latestRates, model.colors))
             .accessibilityLabel("Netzwerk: \(perSecond(current.bytesOut)) gesendet, \(perSecond(current.bytesIn)) empfangen")
             .onAppear { AppDelegate.openMonitor = { openWindow(id: "monitor") } }
     }
 
     /// Drawn as an image, because a menu bar label can not have two lines of text. The width is fixed, so that other items do not move.
-    static func image(_ rates: [Traffic]) -> NSImage {
+    static func image(_ rates: [Traffic], _ colors: ChartColors) -> NSImage {
         let size = NSSize(width: 49, height: 20)
         let image = NSImage(size: size, flipped: true) { _ in
             let current = rates.last ?? Traffic()
             // The same colors as in the panel, the same shape as the app icon.
-            drawHalf(rates.map(\.bytesOut), .systemPurple, up: true)
-            drawHalf(rates.map(\.bytesIn), .systemBlue, up: false)
+            drawHalf(rates.map(\.bytesOut), colors.sent, up: true)
+            drawHalf(rates.map(\.bytesIn), colors.received, up: false)
             drawText(current.bytesOut, y: -0.5)
             drawText(current.bytesIn, y: 9)
             return true

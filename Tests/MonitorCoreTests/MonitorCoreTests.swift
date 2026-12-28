@@ -1,6 +1,7 @@
-import Foundation
+import AppKit
 import Testing
 @testable import MonitorCore
+@testable import Netzwerkmonitor
 
 private let header = ",interface,state,bytes_in,bytes_out,"
 private let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -179,6 +180,20 @@ private func connection(_ host: String = "192.0.2.1", seen: Date = now, blockedB
     #expect(helper.matches(Connection.appSearch(for: app + "MacOS/Mail")))
     #expect(Connection.appSearch(for: helper.program) == "/Applications/Mail.app/")
     #expect(Connection.appSearch(for: "/usr/bin/curl") == "/usr/bin/curl")
+}
+
+@Test func remembersColors() throws {
+    let name = "test-\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    #expect(ChartColors(from: defaults) == ChartColors())
+    let colors = ChartColors(sent: NSColor(srgbRed: 1, green: 0.5, blue: 0, alpha: 1), received: NSColor(srgbRed: 0, green: 0.5, blue: 1, alpha: 1))
+    colors.save(to: defaults)
+    #expect(ChartColors(from: defaults) == colors)
+    for palette in ChartColors.palettes {
+        palette.colors.save(to: defaults)
+        #expect(ChartColors(from: defaults) == palette.colors && defaults.object(forKey: "sentColor") == nil)
+    }
 }
 
 @Test func writesShortRates() {

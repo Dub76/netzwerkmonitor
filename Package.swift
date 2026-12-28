@@ -7,6 +7,6 @@ let package = Package(
     targets: [
         .target(name: "MonitorCore"),
         .executableTarget(name: "Netzwerkmonitor", dependencies: ["MonitorCore"]),
-        .testTarget(name: "MonitorCoreTests", dependencies: ["MonitorCore"]),
+        .testTarget(name: "MonitorCoreTests", dependencies: ["MonitorCore", "Netzwerkmonitor"]),
     ]
 )

@@ -23,11 +23,12 @@ import SwiftUI
             ("rows", { NSHostingController(rootView: MonitorView(model: AppDelegate.model).frame(width: 980, height: 420)) }),
             ("empty", { NSHostingController(rootView: MonitorView(model: empty).frame(width: 980, height: 420)) }),
             ("panel", { NSHostingController(rootView: PanelView(model: AppDelegate.model)) }),
+            ("settings", { NSHostingController(rootView: SettingsView(model: empty)) }),
             ("panel-empty", { NSHostingController(rootView: PanelView(model: empty)) }),
         ]
         let labels = HStack(spacing: 24) {
             ForEach([[Int64(0), 0, 0, 0, 0], [2, 40, 9, 300, 86], [1_200, 5_000, 800, 90, 1_240], [999_000, 5, 80_000, 0, 999_000]], id: \.self) { rates in
-                Image(nsImage: MenuBarLabel.image(rates.map { Traffic(bytesIn: $0 * 1000, bytesOut: $0 * 90) }))
+                Image(nsImage: MenuBarLabel.image(rates.map { Traffic(bytesIn: $0 * 1000, bytesOut: $0 * 90) }, ChartColors()))
             }
         }
         for (name, appearance, background) in [("light", NSAppearance.Name.aqua, Color.white), ("dark", .darkAqua, .black)] {

@@ -17,6 +17,7 @@ final class MonitorModel {
             reload()
         }
     }
+    var colors = ChartColors(from: .standard) { didSet { colors.save(to: .standard) } }
     var search = "" { didSet { reload() } }
     var sortOrder = [KeyPathComparator(\Connection.started, order: .reverse)] { didSet { rows.sort(using: sortOrder) } }
     /// The table is only kept up to date while someone can see it.

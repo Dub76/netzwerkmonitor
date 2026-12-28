@@ -6,14 +6,16 @@ import SwiftUI
 struct PanelView: View {
     let model: MonitorModel
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
+    @Environment(\.dismiss) private var dismiss
     @State private var startsAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
             HStack(spacing: 8) {
-                RateTile(model: model, title: "Gesendet", symbol: "arrow.up", color: .purple, value: \.bytesOut)
-                RateTile(model: model, title: "Empfangen", symbol: "arrow.down", color: .blue, value: \.bytesIn)
+                RateTile(model: model, title: "Gesendet", symbol: "arrow.up", color: model.colors.sent, value: \.bytesOut)
+                RateTile(model: model, title: "Empfangen", symbol: "arrow.down", color: model.colors.received, value: \.bytesIn)
             }
             TrafficChart(model: model)
             section("Letzte Netzwerkaktivität") {
@@ -39,6 +41,11 @@ struct PanelView: View {
                 .controlSize(.mini)
                 .frame(minHeight: 28)
                 .padding(.horizontal, 8)
+                action("Einstellungen …", "gearshape") {
+                    closePanel()
+                    NSApp.activate()
+                    openSettings()
+                }
                 action("Netzwerkmonitor beenden", "power") { NSApp.terminate(nil) }
                     .help("Danach wird nichts mehr aufgezeichnet.")
             }
@@ -105,8 +112,17 @@ struct PanelView: View {
         .help(program)
     }
 
+    /// The panel lies above all windows and would cover the one that opens.
+    private func closePanel() {
+        let panel = NSApp.windows.first { $0.isVisible && $0.level == .popUpMenu }
+        dismiss()
+        // In case macOS ignores `dismiss` for the panel of a menu bar item.
+        Task { if panel?.isVisible == true { panel?.orderOut(nil) } }
+    }
+
     private func show(_ scope: Scope, search: String = "") {
         (model.scope, model.search) = (scope, search)
+        closePanel()
         openWindow(id: "monitor")
         NSApp.activate()
     }
@@ -126,12 +142,14 @@ private struct RateTile: View {
     let model: MonitorModel
     let title: String
     let symbol: String
-    let color: Color
+    let color: NSColor
     let value: KeyPath<Traffic, Int64>
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label(title, systemImage: symbol).font(.callout.weight(.semibold)).foregroundStyle(color)
+            // Only the symbol has the color, because the text must stay readable with every color.
+            Label { Text(title).foregroundStyle(.secondary) } icon: { Image(systemName: symbol).foregroundStyle(Color(nsColor: color)) }
+                .font(.callout.weight(.semibold))
             Text(perSecond(model.rate[keyPath: value])).font(.title2.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
             Text("max. \(perSecond(model.history.map { $0[keyPath: value] }.max() ?? 0))").font(.caption).monospacedDigit().foregroundStyle(.secondary)
         }
@@ -147,12 +165,13 @@ private struct TrafficChart: View {
 
     var body: some View {
         let history = model.history
+        let colors = model.colors
         VStack(spacing: 4) {
             Canvas { context, size in
                 let step = size.width / CGFloat(history.count)
                 let middle = size.height / 2
-                draw(\.bytesOut, .purple, up: true)
-                draw(\.bytesIn, .blue, up: false)
+                draw(\.bytesOut, Color(nsColor: colors.sent), up: true)
+                draw(\.bytesIn, Color(nsColor: colors.received), up: false)
 
                 func draw(_ value: KeyPath<Traffic, Int64>, _ color: Color, up: Bool) {
                     // Each half has its own scale, and at least 10 KB/s, so that background noise does not look like a big transfer.
