@@ -55,14 +55,15 @@ final class ConnectionStore {
     }
 
     /// Newest first.
-    func connections(since date: Date = .distantPast, search: String = "", onlyBlocked: Bool = false, limit: Int = -1) throws -> [Connection] {
+    func connections(since date: Date = .distantPast, search: String = "", onlyBlocked: Bool = false, hidesLocal: Bool = false, limit: Int = -1) throws -> [Connection] {
         var result: [Connection] = []
         // instr instead of LIKE, so that % and _ in the search are plain characters.
         try run("""
             SELECT * FROM connections WHERE last_seen >= ?1 AND (?3 = 0 OR blocked_by IS NOT NULL)
             AND (?2 = '' OR instr(lower(program), lower(?2)) OR instr(lower(remote_host), lower(?2)) OR CAST(remote_port AS TEXT) = ?2)
-            ORDER BY last_seen DESC LIMIT ?4
-            """, [date.timeIntervalSince1970, search, Int64(onlyBlocked ? 1 : 0), Int64(limit)]) { row in
+            AND (?4 = 0 OR NOT (remote_host LIKE '127.%' OR remote_host IN ('::1', 'fe80::1%lo0', 'localhost')))
+            ORDER BY last_seen DESC LIMIT ?5
+            """, [date.timeIntervalSince1970, search, Int64(onlyBlocked ? 1 : 0), Int64(hidesLocal ? 1 : 0), Int64(limit)]) { row in
             func text(_ column: Int32) -> String? { sqlite3_column_text(row, column).map { String(cString: $0) } }
             func time(_ column: Int32) -> Date { Date(timeIntervalSince1970: sqlite3_column_double(row, column)) }
             result.append(Connection(

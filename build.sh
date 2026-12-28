@@ -24,7 +24,9 @@ cat > "$app/Contents/Info.plist" <<P
 P
 codesign --force --options runtime --sign - "$app"
 [ "$1" = --no-install ] && exit
-pkill -x Netzwerkmonitor || true
 mkdir -p "$HOME/Applications"
 ditto "$app" "$HOME/Applications/Netzwerkmonitor.app"
-open "$HOME/Applications/Netzwerkmonitor.app"
+# macOS can start the app again by itself after pkill, so look first.
+pkill -x Netzwerkmonitor || true
+sleep 1
+pgrep -qx Netzwerkmonitor || open "$HOME/Applications/Netzwerkmonitor.app"

@@ -23,7 +23,8 @@ public struct Endpoint: Hashable, Sendable {
         self.init(host: host, port: port)
     }
 
-    var isThisMac: Bool { host.hasPrefix("127.") || host == "::1" || host == "localhost" }
+    /// The log search has the same rule in SQL.
+    public var isThisMac: Bool { host.hasPrefix("127.") || ["::1", "fe80::1%lo0", "localhost"].contains(host) }
 }
 
 public struct Traffic: Equatable, Sendable {

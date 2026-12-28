@@ -11,13 +11,21 @@ final class MonitorModel {
     static let logLimit = 5000
 
     var scope = Scope.active { didSet { reload() } }
+    var hidesLocal = UserDefaults.standard.bool(forKey: "hidesLocal") {
+        didSet {
+            UserDefaults.standard.set(hidesLocal, forKey: "hidesLocal")
+            reload()
+        }
+    }
     var search = "" { didSet { reload() } }
     var sortOrder = [KeyPathComparator(\Connection.started, order: .reverse)] { didSet { rows.sort(using: sortOrder) } }
     /// The table is only kept up to date while someone can see it.
     var isWindowOpen = false { didSet { reload() } }
     private(set) var rows: [Connection] = []
     private(set) var rate = Traffic()
-    /// The highest rate of each six seconds of the last five minutes, oldest first.
+    @ObservationIgnored private var samples = [Traffic](repeating: Traffic(), count: 50)
+    /// The highest rate of each six seconds of the last five minutes, oldest first. Only kept up to date while the panel is open,
+    /// because macOS keeps the closed panel and would draw the charts again and again.
     private(set) var history = [Traffic](repeating: Traffic(), count: 50)
     private(set) var recentPrograms: [String] = []
     private(set) var recentlyBlocked: [Connection] = []
@@ -49,6 +57,8 @@ final class MonitorModel {
             activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Netzwerkprotokoll")
             recording = Task { await recorder.run() }
             Task { await refreshRegularly(recorder) }
+        } catch is AlreadyRecording {
+            exit(0)
         } catch {
             problem = error.localizedDescription
         }
@@ -61,20 +71,26 @@ final class MonitorModel {
         while true {
             let (newRate, newProblem) = (await recorder.rate, await recorder.problem)
             if rate != newRate { rate = newRate }
-            if round % 3 == 0 { history = history.dropFirst() + [newRate] } else {
-                history[49] = Traffic(bytesIn: max(history[49].bytesIn, newRate.bytesIn), bytesOut: max(history[49].bytesOut, newRate.bytesOut))
+            if round % 3 == 0 { samples = samples.dropFirst() + [newRate] } else {
+                samples[49] = Traffic(bytesIn: max(samples[49].bytesIn, newRate.bytesIn), bytesOut: max(samples[49].bytesOut, newRate.bytesOut))
             }
             await refreshPanel()
             if problem != newProblem { problem = newProblem }
             // Reading and sorting the log costs more than the short list of open connections.
-            if scope == .active || round % 5 == 0 { reload() }
+            if isWindowVisible, scope == .active || round % 5 == 0 { reload() }
             round += 1
             try? await Task.sleep(for: .seconds(2))
         }
     }
 
+    /// False while the window is minimized or completely covered.
+    private var isWindowVisible: Bool {
+        NSApp.windows.contains { $0.identifier?.rawValue.hasPrefix("monitor") == true && $0.occlusionState.contains(.visible) }
+    }
+
     private func refreshPanel() async {
         guard isPanelOpen, let recorder else { return }
+        history = samples
         recentPrograms = await recorder.recentPrograms
         // One app that keeps trying should not fill the whole list.
         let blocked = (try? await recorder.log(onlyBlocked: true, limit: 200)) ?? []
@@ -89,7 +105,9 @@ final class MonitorModel {
             do {
                 let result = try await connections(recorder, limit: Self.logLimit)
                 guard !Task.isCancelled else { return }
-                rows = result.sorted(using: sortOrder)
+                let sorted = result.sorted(using: sortOrder)
+                // `lastSeen` changes every time but is not shown. Without this check the whole table is built again.
+                if !rows.elementsEqual(sorted, by: { ($0.id, $0.bytesIn, $0.bytesOut) == ($1.id, $1.bytesIn, $1.bytesOut) }) { rows = sorted }
             } catch {
                 problem = error.localizedDescription
             }
@@ -99,8 +117,8 @@ final class MonitorModel {
     private func connections(_ recorder: Recorder, limit: Int) async throws -> [Connection] {
         let search = search.trimmingCharacters(in: .whitespaces)
         return switch scope {
-        case .active: await recorder.active.filter { $0.matches(search) }
-        case .log, .blocked: try await recorder.log(search: search, onlyBlocked: scope == .blocked, limit: limit)
+        case .active: await recorder.active.filter { $0.matches(search) && !(hidesLocal && $0.remote.isThisMac) }
+        case .log, .blocked: try await recorder.log(search: search, onlyBlocked: scope == .blocked, hidesLocal: hidesLocal, limit: limit)
         }
     }
 

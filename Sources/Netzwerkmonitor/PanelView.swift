@@ -14,7 +14,7 @@ struct PanelView: View {
             if let problem = model.problem {
                 Label("Aufzeichnung gestört: \(problem)", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
             }
-            chart
+            TrafficChart(model: model)
             section("Letzte Netzwerkaktivität") {
                 if model.recentPrograms.isEmpty { Text("Noch keine").foregroundStyle(.secondary) }
                 ForEach(model.recentPrograms, id: \.self) { program in
@@ -43,7 +43,47 @@ struct PanelView: View {
         .onDisappear { model.isPanelOpen = false }
     }
 
-    private var chart: some View {
+    private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.headline).foregroundStyle(.secondary).padding(.bottom, 4)
+            content()
+        }
+    }
+
+    private func row(_ program: String, detail: String = "", action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Image(nsImage: ProgramIcon.of(program)).resizable().frame(width: 16, height: 16)
+                Text(Connection.appName(of: program)).lineLimit(1)
+                Spacer()
+                Text(detail).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+        }
+        .buttonStyle(PanelRowStyle())
+        .help(program)
+    }
+
+    private func show(_ scope: Scope, search: String = "") {
+        (model.scope, model.search) = (scope, search)
+        openWindow(id: "monitor")
+        NSApp.activate()
+    }
+
+    private func setStartsAtLogin(_ enabled: Bool) {
+        do {
+            if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+        startsAtLogin = SMAppService.mainApp.status == .enabled
+    }
+}
+
+/// A view of its own, so that a new rate does not update the whole panel.
+private struct TrafficChart: View {
+    let model: MonitorModel
+
+    var body: some View {
         VStack(spacing: 4) {
             legend("Gesendet", "arrow.up", .purple, now: model.rate.bytesOut, peak: model.history.map(\.bytesOut).max() ?? 0)
             // Each half has its own scale, otherwise uploads disappear next to downloads.
@@ -85,41 +125,6 @@ struct PanelView: View {
         .font(.callout)
         .monospacedDigit()
         .accessibilityElement(children: .combine)
-    }
-
-    private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(.headline).foregroundStyle(.secondary).padding(.bottom, 4)
-            content()
-        }
-    }
-
-    private func row(_ program: String, detail: String = "", action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack {
-                Image(nsImage: ProgramIcon.of(program)).resizable().frame(width: 16, height: 16)
-                Text(Connection.appName(of: program)).lineLimit(1)
-                Spacer()
-                Text(detail).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-            }
-        }
-        .buttonStyle(PanelRowStyle())
-        .help(program)
-    }
-
-    private func show(_ scope: Scope, search: String = "") {
-        (model.scope, model.search) = (scope, search)
-        openWindow(id: "monitor")
-        NSApp.activate()
-    }
-
-    private func setStartsAtLogin(_ enabled: Bool) {
-        do {
-            if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-        } catch {
-            NSAlert(error: error).runModal()
-        }
-        startsAtLogin = SMAppService.mainApp.status == .enabled
     }
 }
 

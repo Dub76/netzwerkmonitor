@@ -1,12 +1,18 @@
 import Darwin
 import Foundation
 
+/// Another copy of the app already writes to this log.
+public struct AlreadyRecording: Error {}
+
 /// Watches the network and writes every connection to the log.
 public actor Recorder {
     public static let defaultFile = URL.applicationSupportDirectory.appending(path: "Netzwerkmonitor/connections.sqlite")
     private static let keepFor: TimeInterval = 30 * 24 * 3600
 
     private let store: ConnectionStore
+    private let lock: FileHandle
+    /// When the app last recorded something before this start, nil for an empty log.
+    private let lastRun: Date?
     private var tracker: ConnectionTracker
     private var lastSample: Date?
     private var lastCleanup = Date.distantPast
@@ -15,6 +21,12 @@ public actor Recorder {
 
     public init(file: URL = defaultFile) throws {
         store = try ConnectionStore(file: file)
+        // Two recorders would store every connection twice. macOS releases the lock when the app ends, also after a crash.
+        let descriptor = open(file.path + ".lock", O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { throw StoreError(message: "Cannot create the lock file") }
+        lock = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else { throw AlreadyRecording() }
+        lastRun = try store.connections(limit: 1).first?.lastSeen
         tracker = ConnectionTracker(resuming: try store.connections(since: Self.bootTime).filter { $0.blockedBy == nil })
     }
 
@@ -25,8 +37,8 @@ public actor Recorder {
     public var problem: String? { problems.values.first }
 
     /// Newest first, blocked ones included.
-    public func log(search: String = "", onlyBlocked: Bool = false, limit: Int = -1) throws -> [Connection] {
-        try store.connections(search: search, onlyBlocked: onlyBlocked, limit: limit)
+    public func log(search: String = "", onlyBlocked: Bool = false, hidesLocal: Bool = false, limit: Int = -1) throws -> [Connection] {
+        try store.connections(search: search, onlyBlocked: onlyBlocked, hidesLocal: hidesLocal, limit: limit)
     }
 
     /// Programs with the latest traffic, newest first.
@@ -39,7 +51,20 @@ public actor Recorder {
     public func run() async {
         async let connections: Void = watch(.nettop)
         async let blocked: Void = watch(.lulu)
-        _ = await (connections, blocked)
+        async let missed: Void = readMissedBlocks()
+        _ = await (connections, blocked, missed)
+    }
+
+    /// Adds what LuLu blocked while the app was not running.
+    private func readMissedBlocks() async {
+        guard let lastRun else { return }
+        // shortcut: at most 7 days, because reading the system log takes about 5 s for that. Raise it if the app is off for longer.
+        let start = max(lastRun - 60, .now - 7 * 24 * 3600)
+        do {
+            for try await line in lines(of: LuLuLog.command(since: start)) { try handle(line, from: .lulu) }
+        } catch {
+            problems[.lulu] = error.localizedDescription
+        }
     }
 
     private enum Source {

@@ -8,7 +8,7 @@ struct MonitorView: View {
     var body: some View {
         table
             .overlay { if model.rows.isEmpty { emptyState } }
-            .safeAreaInset(edge: .bottom, spacing: 0) { statusBar }
+            .safeAreaInset(edge: .bottom, spacing: 0) { StatusBar(model: model) }
             .searchable(text: $model.search, prompt: "App, Adresse oder Port")
             .toolbar {
                 ToolbarItem(placement: .principal) {
@@ -18,6 +18,8 @@ struct MonitorView: View {
                     .pickerStyle(.segmented)
                 }
                 ToolbarItemGroup(placement: .primaryAction) {
+                    Toggle("Lokale Verbindungen ausblenden", systemImage: "house", isOn: $model.hidesLocal)
+                        .help("Verbindungen innerhalb dieses Macs ausblenden (⇧⌘L)")
                     Button("Als CSV exportieren …", systemImage: "square.and.arrow.up") { Task { await model.export() } }
                         .help("Angezeigte Verbindungen als CSV exportieren (⌘E)")
                     Button("LuLu öffnen", systemImage: "shield.lefthalf.filled") { model.openLuLu() }
@@ -80,8 +82,13 @@ struct MonitorView: View {
             ContentUnavailableView("Noch keine Verbindungen", systemImage: "network", description: Text("Neue Verbindungen erscheinen nach wenigen Sekunden."))
         }
     }
+}
 
-    private var statusBar: some View {
+/// A view of its own, so that a new rate does not update the table.
+private struct StatusBar: View {
+    let model: MonitorModel
+
+    var body: some View {
         HStack {
             if let problem = model.problem {
                 Label("Aufzeichnung gestört: \(problem)", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)

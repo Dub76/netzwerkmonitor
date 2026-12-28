@@ -38,6 +38,8 @@ struct NetzwerkmonitorApp: App {
                     Button(scope.rawValue) { model.scope = scope }.keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
                 }
                 Divider()
+                Toggle("Lokale Verbindungen ausblenden", isOn: $model.hidesLocal).keyboardShortcut("l", modifiers: [.command, .shift])
+                Divider()
             }
             CommandGroup(after: .appInfo) {
                 Button("LuLu öffnen") { model.openLuLu() }.keyboardShortcut("l")

@@ -94,6 +94,8 @@ private func connection(_ host: String = "192.0.2.1", seen: Date = now, blockedB
     #expect(blocked.remote == Endpoint(host: "192.0.2.1", port: 443))
     #expect(blocked.blockedBy == "RULE: pid: all, endpoint addr: *, action: 0")
     #expect(abs(blocked.started.timeIntervalSince(try Date("2026-12-28T06:58:20Z", strategy: .iso8601)) - 0.798) < 0.01)
+    #expect(LuLuLog.parse(line)?.id == blocked.id)
+    #expect(LuLuLog.parse(line.replacingOccurrences(of: "20.798430", with: "20.798431"))?.id != blocked.id)
     #expect(LuLuLog.parse("Filtering the log data using \"subsystem == ...\"") == nil)
 }
 
@@ -127,6 +129,12 @@ private func connection(_ host: String = "192.0.2.1", seen: Date = now, blockedB
         #expect([open, blocked].filter { $0.matches(search) } == expected)
     }
     #expect(try store.connections(onlyBlocked: true) == [blocked])
+
+    let local = ["127.0.0.1", "127.0.0.53", "::1", "fe80::1%lo0", "localhost"].map { connection($0) }
+    try store.save(local)
+    #expect(local.allSatisfy(\.remote.isThisMac) && !open.remote.isThisMac)
+    #expect(try store.connections(hidesLocal: true) == [open, blocked])
+    #expect(try store.connections().count == 7)
 }
 
 @Test func countsOnlyNewTrafficToOtherComputers() {
@@ -160,6 +168,16 @@ private func connection(_ host: String = "192.0.2.1", seen: Date = now, blockedB
     let lines = CSV.text([row]).split(separator: "\r\n")
     #expect(lines.count == 2 && lines[0].hasPrefix("\u{FEFF}Beginn;"))
     #expect(lines[1] == #"2027-01-15T08:00:00Z;2027-01-15T08:00:00Z;"A;B";"/Applications/A;B.app/Contents/MacOS/A";192.0.2.1;443;tcp4;ausgehend;5;6;"a ""quoted""; rule""#)
+}
+
+@Test func allowsOneRecorderPerLog() throws {
+    let file = temporaryFile()
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+    var first: Recorder? = try Recorder(file: file)
+    #expect(throws: AlreadyRecording.self) { try Recorder(file: file) }
+    withExtendedLifetime(first) {}
+    first = nil
+    #expect(throws: Never.self) { try Recorder(file: file) }
 }
 
 /// Uses the real network of this Mac: `LIVE=1 swift test --filter live`

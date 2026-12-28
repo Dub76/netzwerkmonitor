@@ -34,7 +34,7 @@ Die eigene App ändert keine LuLu-Regeln. Ein Knopf öffnet LuLu.
 2. ✅ Kern: Parser für `nettop` und LuLu-Log, Verbindungen zusammenführen, SQLite, Unit-Tests.
    - Fertig, wenn Tests mit echten, anonymisierten Ausgaben bestehen.
 3. ✅ Oberfläche: Live-Liste, Protokoll mit Suche und Filter, CSV-Export, Durchsatz in der Menüleiste, Panel mit 5-Minuten-Verlauf nach dem Vorbild von Little Snitch.
-   - Gemessen: rund 1,6 % eines Kerns nur mit Menüleiste, rund 6,5 % mit offenem Fenster.
+   - Gemessen: App ohne `nettop` 0,6 % eines Kerns nur mit Menüleiste, 3,8 % mit offenem Fenster. `nettop` braucht zusätzlich rund 1 %.
    - Fertig, wenn Hell- und Dunkel-Ansicht geprüft sind und die CPU-Last im Leerlauf unter 5 % eines Kerns liegt.
 4. Umstieg: eine Woche parallel zum Alltag nutzen, danach über die alte Firewall und die macOS-Firewall entscheiden.
 
@@ -44,7 +44,7 @@ Die eigene App ändert keine LuLu-Regeln. Ein Knopf öffnet LuLu.
 - Ziele erscheinen als IP-Adresse. Den Domainnamen wie bei Little Snitch gibt es nicht; Reverse-DNS liefert oft nur den CDN-Namen.
 - Das Protokoll läuft nur, solange die App läuft.
 - UDP-Sockets ohne feste Gegenstelle (z. B. DNS über `mDNSResponder`, mDNS) stehen nicht im Protokoll, weil `nettop` dafür kein Ziel nennt.
-- Blockierungen, die LuLu meldet, während die App nicht läuft, fehlen im Protokoll.
+- Blockierungen, die LuLu meldet, während die App nicht läuft, trägt sie beim nächsten Start nach, höchstens für 7 Tage.
 - Nach einem Absturz bleibt ein `log stream`-Prozess ohne CPU-Last liegen, bis LuLu das nächste Mal blockiert.
 - `nettop` und das LuLu-Logformat sind keine stabilen Schnittstellen und können sich mit Updates ändern.
 
