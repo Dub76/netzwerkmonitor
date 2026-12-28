@@ -114,12 +114,18 @@ struct MapView: View {
                         }
                         .buttonStyle(.plain)
                         .help("\(name) im Protokoll zeigen\n" + Set(rows.map(\.remote.host)).sorted().joined(separator: "\n"))
+                        // Otherwise the arrow keys select the app as if it were a country.
+                        .selectionDisabled()
                     }
                 }
             }
         }
         .listStyle(.sidebar)
-        .overlay { if places.isEmpty { ContentUnavailableView("Keine offenen Verbindungen", systemImage: "network") } }
+        .overlay {
+            if places.isEmpty {
+                if model.search.isEmpty { ContentUnavailableView("Keine offenen Verbindungen", systemImage: "network") } else { ContentUnavailableView.search(text: model.search) }
+            }
+        }
     }
 }
 
@@ -208,10 +214,12 @@ private struct WorldMap: View {
             context.stroke(outline, with: .color(Color(nsColor: .windowBackgroundColor)), lineWidth: 0.5)
         }
         let start = home.flatMap(world.center)?.applying(transform)
+        // The selected country can be gone, when its last connection ended or the search hides it.
+        let hasSelection = selected.map { byCode[$0] != nil } ?? false
         // The largest last, so that they are on top.
         for place in places.reversed() {
             guard let end = world.center(of: place.id)?.applying(transform) else { continue }
-            let isDimmed = selected != nil && selected != place.id
+            let isDimmed = hasSelection && selected != place.id
             if let start, place.id != home {
                 var line = Path()
                 line.move(to: start)
