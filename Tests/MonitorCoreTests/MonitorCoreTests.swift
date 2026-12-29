@@ -227,6 +227,10 @@ private func connection(_ host: String = "192.0.2.1", seen: Date = now, blockedB
         mixed.save(to: defaults)
         #expect(ChartColors(from: defaults) == mixed)
     }
+    // Stored before the palette got its new name.
+    defaults.set("Icon", forKey: "sentColor")
+    defaults.set("Icon", forKey: "receivedColor")
+    #expect(ChartColors(from: defaults) == ChartColors.palettes.first { $0.name == "Petrol" }?.colors)
 }
 
 @Test func writesShortRates() {

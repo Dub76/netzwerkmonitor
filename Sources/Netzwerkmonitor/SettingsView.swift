@@ -1,11 +1,13 @@
+import ServiceManagement
 import SwiftUI
 
 /// The colors for sent and received data in the menu bar and the panel.
 struct ChartColors: Equatable {
-    /// All of them fit a light or dark background by themselves. Without red, that means blocked.
+    /// All of them fit a light or dark background by themselves. Without red, that means blocked. The same as in Systemmonitor.
     static let palettes: [(name: String, colors: ChartColors)] = [
         ("Standard", ChartColors()),
-        ("Icon", ChartColors(sent: adaptive(light: (0, 0.55, 0.53), dark: (0, 0.78, 0.74)), received: adaptive(light: (0.42, 0.75, 0.73), dark: (0, 0.54, 0.51)))),
+        ("Indigo", ChartColors(sent: adaptive(light: (0.36, 0.34, 0.9), dark: (0.46, 0.44, 1)), received: adaptive(light: (0.6, 0.58, 0.95), dark: (0.33, 0.31, 0.72)))),
+        ("Petrol", ChartColors(sent: adaptive(light: (0, 0.55, 0.53), dark: (0, 0.78, 0.74)), received: adaptive(light: (0.42, 0.75, 0.73), dark: (0, 0.54, 0.51)))),
         ("Wiese", ChartColors(sent: .systemGreen, received: .systemBlue)),
         ("Beere", ChartColors(sent: .systemPink, received: .systemIndigo)),
         ("Ozean", ChartColors(sent: .systemMint, received: .systemBlue)),
@@ -28,7 +30,7 @@ struct ChartColors: Equatable {
     init(from defaults: UserDefaults) {
         self.init()
         for (key, side) in Self.keys {
-            if let name = defaults.string(forKey: key), let palette = Self.palettes.first(where: { $0.name == name }) {
+            if let name = defaults.string(forKey: key), let palette = Self.palettes.first(where: { $0.name == (name == "Icon" ? "Petrol" : name) }) { // its name before
                 self[keyPath: side] = palette.colors[keyPath: side]
             } else if let rgb = defaults.array(forKey: key) as? [Double], rgb.count == 3 {
                 self[keyPath: side] = NSColor(srgbRed: rgb[0], green: rgb[1], blue: rgb[2], alpha: 1)
@@ -76,6 +78,7 @@ struct SettingsView: View {
             } footer: {
                 Text("Gilt für Menüleiste und Panel.").foregroundStyle(.secondary)
             }
+            Section("Allgemein") { LoginToggle() }
         }
         .formStyle(.grouped)
         .frame(width: 400)
@@ -95,7 +98,7 @@ private struct PaletteButton: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 4) {
+            VStack(spacing: 6) {
                 // The same mirrored bars as in the menu bar.
                 VStack(spacing: 2) {
                     bars(colors.sent, .bottom)
@@ -116,8 +119,40 @@ private struct PaletteButton: View {
 
     private func bars(_ color: NSColor, _ alignment: VerticalAlignment) -> some View {
         HStack(alignment: alignment, spacing: 3) {
-            ForEach([8, 14, 6, 16, 11], id: \.self) { Capsule().fill(Color(nsColor: color)).frame(width: 5, height: $0) }
+            ForEach([6, 10, 4, 11, 8], id: \.self) { Capsule().fill(Color(nsColor: color)).frame(width: 5, height: $0) }
         }
-        .frame(height: 16, alignment: Alignment(horizontal: .center, vertical: alignment))
+        .frame(height: 11, alignment: Alignment(horizontal: .center, vertical: alignment))
+    }
+}
+
+private struct LoginToggle: View {
+    @State private var isOn = false
+    @State private var problem: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle("Bei der Anmeldung starten", isOn: Binding(get: { isOn }, set: change))
+                .toggleStyle(.switch)
+            if let problem {
+                Text(problem).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .onAppear(perform: update) // it can also be changed in System Settings
+    }
+
+    private func change(_ on: Bool) {
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            update()
+        } catch {
+            update()
+            problem = error.localizedDescription
+        }
+    }
+
+    private func update() {
+        let status = SMAppService.mainApp.status
+        isOn = status == .enabled
+        problem = status == .requiresApproval ? "Bitte in den Systemeinstellungen unter „Anmeldeobjekte“ erlauben." : nil
     }
 }

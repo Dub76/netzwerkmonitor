@@ -1,5 +1,4 @@
 import MonitorCore
-import ServiceManagement
 import SwiftUI
 
 /// The panel below the menu bar item.
@@ -8,7 +7,6 @@ struct PanelView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
     @Environment(\.dismiss) private var dismiss
-    @State private var startsAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -34,29 +32,24 @@ struct PanelView: View {
             section {
                 action("Verbindungen anzeigen", "list.bullet.rectangle") { show(.active) }
                 action("Regeln in LuLu verwalten …", "shield.lefthalf.filled") { model.openLuLu() }
-                Toggle(isOn: Binding(get: { startsAtLogin }, set: setStartsAtLogin)) {
-                    PanelLabel(title: "Beim Anmelden starten", symbol: "person.crop.circle").frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .frame(minHeight: 28)
-                .padding(.horizontal, 8)
-                action("Einstellungen …", "gearshape") {
+            }
+            HStack {
+                Button("Einstellungen …") {
                     closePanel()
                     NSApp.activate()
                     openSettings()
                 }
-                action("Netzwerkmonitor beenden", "power") { NSApp.terminate(nil) }
-                    .help("Danach wird nichts mehr aufgezeichnet.")
+                Spacer()
+                Button("Beenden") { NSApp.terminate(nil) }.help("Danach wird nichts mehr aufgezeichnet.")
             }
+            .controlSize(.small)
+            .padding(.horizontal, 4)
         }
         .padding(12)
         .frame(width: 320)
         .onAppear {
             model.isPanelOpen = true
             AppDelegate.closePanel = closePanel
-            // macOS keeps the closed panel, and the setting can change in System Settings.
-            startsAtLogin = SMAppService.mainApp.status == .enabled
         }
         .onDisappear { model.isPanelOpen = false }
     }
@@ -126,15 +119,6 @@ struct PanelView: View {
         closePanel()
         openWindow(id: "monitor")
         NSApp.activate()
-    }
-
-    private func setStartsAtLogin(_ enabled: Bool) {
-        do {
-            if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-        } catch {
-            NSAlert(error: error).runModal()
-        }
-        startsAtLogin = SMAppService.mainApp.status == .enabled
     }
 }
 
