@@ -91,15 +91,18 @@ struct MenuBarLabel: View {
 
         func drawText(_ bytes: Int64, y: Double) {
             let parts = compactRate(bytes).split(separator: " ")
-            let text = NSMutableAttributedString(string: String(parts[0]), attributes: [.font: font(10, .semibold), .foregroundColor: NSColor.labelColor])
-            text.append(NSAttributedString(string: "\u{200A}" + parts[1], attributes: [.font: font(8, .semibold), .foregroundColor: NSColor.secondaryLabelColor]))
+            let text = NSMutableAttributedString(string: String(parts[0]), attributes: [.font: numberFont, .foregroundColor: NSColor.labelColor])
+            text.append(NSAttributedString(string: "\u{200A}" + parts[1], attributes: [.font: unitFont, .foregroundColor: NSColor.secondaryLabelColor]))
             text.draw(at: NSPoint(x: size.width - text.size().width, y: y - 1))
         }
+    }
 
-        func font(_ size: Double, _ weight: NSFont.Weight) -> NSFont {
-            let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
-            return font.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: size) } ?? font
-        }
+    // Made once, looking up a font takes longer than drawing the text.
+    private static let numberFont = font(10), unitFont = font(8)
+
+    private static func font(_ size: Double) -> NSFont {
+        let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: .semibold)
+        return font.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: size) } ?? font
     }
 }
 

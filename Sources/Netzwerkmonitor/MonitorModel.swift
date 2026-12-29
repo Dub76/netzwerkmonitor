@@ -26,8 +26,10 @@ final class MonitorModel {
     var isWindowOpen = false { didSet { reload() } }
     private(set) var rows: [Connection] = []
     private(set) var rate = Traffic()
-    /// The last five rates, ten seconds, for the menu bar. In whole KB/s, because macOS spends CPU time on every change there.
+    /// The last five rates, twenty seconds, for the menu bar. In whole KB/s and averages of two samples, because drawing there
+    /// costs more CPU time than all the recording.
     private(set) var latestRates = [Traffic](repeating: Traffic(), count: 5)
+    @ObservationIgnored private var previousRate = Traffic()
     @ObservationIgnored private var samples = [Traffic](repeating: Traffic(), count: 50)
     /// The highest rate of each six seconds of the last five minutes, oldest first. Only kept up to date while the panel is open,
     /// because macOS keeps the closed panel and would draw the charts again and again.
@@ -78,10 +80,15 @@ final class MonitorModel {
         var round = 0
         while true {
             let (newRate, newProblem) = (await recorder.rate, await recorder.problem)
-            if rate != newRate { rate = newRate }
-            let rounded = Traffic(bytesIn: (newRate.bytesIn + 500) / 1000 * 1000, bytesOut: (newRate.bytesOut + 500) / 1000 * 1000)
-            let newLatest = Array(latestRates.dropFirst()) + [rounded]
-            if latestRates != newLatest { latestRates = newLatest }
+            let isWindowVisible = isWindowVisible
+            // macOS keeps the closed panel and would draw its tiles again with every new rate.
+            if isPanelOpen || isWindowVisible, rate != newRate { rate = newRate }
+            if round % 2 == 1, CGDisplayIsAsleep(CGMainDisplayID()) == 0 {
+                func average(_ value: KeyPath<Traffic, Int64>) -> Int64 { ((previousRate[keyPath: value] + newRate[keyPath: value]) / 2 + 500) / 1000 * 1000 }
+                let newLatest = Array(latestRates.dropFirst()) + [Traffic(bytesIn: average(\.bytesIn), bytesOut: average(\.bytesOut))]
+                if latestRates != newLatest { latestRates = newLatest }
+            }
+            previousRate = newRate
             if round % 3 == 0 { samples = samples.dropFirst() + [newRate] } else {
                 samples[49] = Traffic(bytesIn: max(samples[49].bytesIn, newRate.bytesIn), bytesOut: max(samples[49].bytesOut, newRate.bytesOut))
             }
@@ -101,6 +108,8 @@ final class MonitorModel {
 
     private func refreshPanel() async {
         guard isPanelOpen, let recorder else { return }
+        let newRate = await recorder.rate
+        if rate != newRate { rate = newRate }
         history = samples
         recentPrograms = await recorder.recentPrograms
         openCounts = Dictionary(await recorder.active.map { ($0.appName, 1) }, uniquingKeysWith: +)
