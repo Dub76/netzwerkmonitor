@@ -7,7 +7,9 @@
 **Sehen, welche App womit verbunden ist.**<br>
 Netzwerkverkehr auf dem Mac anzeigen und protokollieren, zusammen mit LuLu als Firewall.
 
-Version 0.1.0 · macOS 15 oder neuer · [MIT-Lizenz](LICENSE)
+Version 0.1.0 · macOS 15 oder neuer · Apple Silicon · [MIT-Lizenz](LICENSE)
+
+[**Neueste Version laden**](https://github.com/Dub76/netzwerkmonitor/releases/latest)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/map-dark.png">
@@ -43,21 +45,22 @@ Das Protokoll bleibt auf dem Mac. Root-Rechte braucht die App nicht.
 
 <br clear="right">
 
-## Installation
+## Installieren
 
-Voraussetzung ist Xcode 26 oder neuer. Zum Blockieren wird zusätzlich LuLu gebraucht.
+1. DMG aus dem [neuesten Release](https://github.com/Dub76/netzwerkmonitor/releases/latest) laden und die App in den Ordner „Programme“ ziehen.
+2. App öffnen, sie erscheint in der Menüleiste. Sie ist nicht von Apple notarisiert, deshalb blockiert macOS den ersten Start. Freigeben: Systemeinstellungen → Datenschutz & Sicherheit → „Trotzdem öffnen“.
+3. Zum Blockieren zusätzlich [LuLu](https://github.com/objective-see/LuLu) installieren.
 
-```sh
-./build.sh
-```
+### Selbst bauen
 
-Das Skript baut die App, installiert sie nach `~/Applications` und startet sie. Sie erscheint in der Menüleiste.
+Voraussetzung ist Xcode 26 oder neuer. `./build.sh` baut die App, installiert sie nach `~/Applications` und startet sie.
 
 ## Entwicklung
 
 | Zweck | Befehl |
 |---|---|
 | Tests | `swift test` |
+| DMG für ein Release nach `dist` | `./build.sh --dmg` |
 | Tests mit echtem Netzwerk | `LIVE=1 swift test` |
 | Bilder der Oberfläche mit Beispieldaten | `MONITOR_SNAPSHOT=<Ordner> dist/Netzwerkmonitor.app/Contents/MacOS/Netzwerkmonitor` |
 | Vorschau aller Icon-Varianten | `tools/icon_review.sh` |
