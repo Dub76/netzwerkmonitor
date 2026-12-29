@@ -6,6 +6,8 @@ swift build -c release -Xswiftc -gnone
 app="dist/Netzwerkmonitor.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$(swift build -c release --show-bin-path)/Netzwerkmonitor" "$app/Contents/MacOS/"
+# swift build records the deployment target as SDK, and macOS then draws the old window style with square corners.
+vtool -set-build-version macos 15.0 "$(xcrun --show-sdk-version)" -replace -output "$app/Contents/MacOS/Netzwerkmonitor" "$app/Contents/MacOS/Netzwerkmonitor"
 # Resources is generated from the icon file, again when that changed.
 if [ ! -f Resources/Assets.car ] || [ -n "$(find Icon -newer Resources/Assets.car)" ]; then tools/make_icon.sh; fi
 cp Resources/Assets.car Resources/AppIcon.icns Map/countries.bin Map/world.json "$app/Contents/Resources/"
