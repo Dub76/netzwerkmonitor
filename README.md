@@ -35,7 +35,7 @@ Version 0.1.0 · macOS 15 oder neuer · Apple Silicon · [MIT-Lizenz](LICENSE)
 
 Das Protokoll bleibt auf dem Mac. Root-Rechte braucht die App nicht.
 
-### Wer macht was?
+### Aufgabenteilung
 
 | Aufgabe | Werkzeug |
 |---|---|
